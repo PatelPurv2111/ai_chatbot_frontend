@@ -1,0 +1,237 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { act, render, screen, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import { AnswerText, parseBlocks } from "@/components/assistant/answer-text"
+import { AssistantWorkspace } from "@/components/assistant/assistant-workspace"
+import {
+  WORKING_PHRASES,
+  WorkingIndicator,
+} from "@/components/assistant/working-indicator"
+import { TooltipProvider } from "@/components/ui/tooltip"
+import { apiClient } from "@/lib/api/client"
+import type { ChatCitation, SendMessageResponse } from "@/lib/api/types"
+
+const navigation = vi.hoisted(() => ({
+  params: new URLSearchParams(),
+  push: vi.fn(),
+  replace: vi.fn(),
+}))
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/assistant",
+  useSearchParams: () => navigation.params,
+  useRouter: () => ({ push: navigation.push, replace: navigation.replace }),
+}))
+
+const citation: ChatCitation = {
+  source: 1,
+  document_id: "d1",
+  title: "Network Troubleshooting Runbook - North Site",
+  version: 1,
+  page: 2,
+  section: "3 Diagnosis",
+  snippet: "Alarm LNK-DOWN-17 means the primary fibre uplink is down.",
+  classification: "internal",
+  cited: true,
+}
+
+const reply: SendMessageResponse = {
+  session: {
+    id: "s1",
+    title: "LNK-DOWN-17?",
+    created_at: "2026-09-28T09:00:00Z",
+    updated_at: "2026-09-28T09:00:00Z",
+  },
+  user_message: {
+    id: "m1",
+    role: "user",
+    content: "LNK-DOWN-17?",
+    tool_calls: [],
+    citations: [],
+    model: null,
+    created_at: "2026-09-28T09:00:00Z",
+  },
+  assistant_message: {
+    id: "m2",
+    role: "assistant",
+    content: "Check the uplink first [1]. Related: INC-1042.",
+    tool_calls: [
+      {
+        id: "c1",
+        name: "search_knowledge",
+        arguments: { query: "LNK-DOWN-17" },
+        status: "ok",
+        summary: "Found 1 passage",
+        duration_ms: 840,
+        ticket_ids: [],
+      },
+      {
+        id: "c2",
+        name: "find_tickets",
+        arguments: { query: "uplink" },
+        status: "ok",
+        summary: "Found 1 ticket",
+        duration_ms: 12,
+        ticket_ids: ["INC-1042"],
+      },
+    ],
+    citations: [citation],
+    model: "qwen2.5:3b",
+    created_at: "2026-09-28T09:00:40Z",
+  },
+}
+
+function renderWithProviders(ui: React.ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <TooltipProvider>{ui}</TooltipProvider>
+    </QueryClientProvider>,
+  )
+}
+
+beforeEach(() => {
+  navigation.params = new URLSearchParams()
+  navigation.push.mockReset()
+  navigation.replace.mockReset()
+  vi.spyOn(apiClient, "getChatSessions").mockResolvedValue({ items: [] })
+  vi.spyOn(apiClient, "getChatTools").mockResolvedValue({
+    model: "qwen2.5:3b",
+    items: [{ name: "find_tickets", label: "Search tickets", description: "" }],
+  })
+})
+
+describe("parseBlocks", () => {
+  it("groups paragraphs, headings and lists", () => {
+    const blocks = parseBlocks(
+      "Intro line\ncontinues.\n\n### Steps\n1. First\n2. Second\n- a\n- b",
+    )
+
+    expect(blocks).toEqual([
+      { kind: "paragraph", text: "Intro line continues." },
+      { kind: "heading", text: "Steps" },
+      { kind: "list", ordered: true, items: ["First", "Second"] },
+      { kind: "list", ordered: false, items: ["a", "b"] },
+    ])
+  })
+})
+
+describe("AnswerText", () => {
+  it("links only citations and tickets the backend returned", () => {
+    renderWithProviders(
+      <AnswerText
+        content="Use the runbook [1] not [7]. See INC-1042, not INC-9999. **Escalate** via `NOC`."
+        citations={new Map([[1, citation]])}
+        tickets={new Set(["INC-1042"])}
+        onCite={() => {}}
+        onOpenTicket={() => {}}
+      />,
+    )
+
+    expect(screen.getByRole("button", { name: /source 1/i })).toBeInTheDocument()
+    expect(screen.queryByText("[7]")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "INC-1042" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "INC-9999" })).not.toBeInTheDocument()
+    expect(screen.getByText("INC-9999")).toBeInTheDocument()
+    expect(screen.getByText("Escalate").tagName).toBe("STRONG")
+  })
+
+  it("never renders HTML from the model", () => {
+    const { container } = renderWithProviders(
+      <AnswerText
+        content={'<img src=x onerror="alert(1)"> hello'}
+        citations={new Map()}
+        tickets={new Set()}
+        onCite={() => {}}
+        onOpenTicket={() => {}}
+      />,
+    )
+
+    expect(container.querySelector("img")).toBeNull()
+    expect(container).toHaveTextContent('<img src=x onerror="alert(1)"> hello')
+  })
+})
+
+describe("WorkingIndicator", () => {
+  it("rotates project phrases and counts elapsed time", () => {
+    vi.useFakeTimers()
+    const started = Date.now()
+    render(<WorkingIndicator startedAt={started} />)
+
+    expect(screen.getByRole("status")).toHaveTextContent(WORKING_PHRASES[0])
+    expect(screen.getByText("0:00")).toBeInTheDocument()
+
+    act(() => vi.advanceTimersByTime(3000))
+    expect(screen.getByRole("status")).not.toHaveTextContent(WORKING_PHRASES[0])
+    expect(screen.getByText("0:03")).toBeInTheDocument()
+
+    act(() => vi.advanceTimersByTime(25_000))
+    expect(screen.getByText(/runs on a local model/i)).toBeInTheDocument()
+    vi.useRealTimers()
+  })
+})
+
+describe("AssistantWorkspace", () => {
+  it("sends a question and shows the cited answer with its lookups", async () => {
+    const user = userEvent.setup()
+    let resolve!: (value: SendMessageResponse) => void
+    const send = vi
+      .spyOn(apiClient, "sendChatMessage")
+      .mockImplementation(() => new Promise((done) => (resolve = done)))
+    renderWithProviders(<AssistantWorkspace />)
+
+    expect(await screen.findByText(/what are you working on/i)).toBeInTheDocument()
+    await user.type(screen.getByLabelText("Message the assistant"), "LNK-DOWN-17?{Enter}")
+
+    expect(send).toHaveBeenCalledWith("LNK-DOWN-17?", null, expect.any(AbortSignal))
+    expect(screen.getByRole("status")).toHaveTextContent(WORKING_PHRASES[0])
+    expect(screen.getByRole("button", { name: /stop/i })).toBeInTheDocument()
+
+    await act(async () => resolve(reply))
+
+    expect(await screen.findByText(/check the uplink first/i)).toBeInTheDocument()
+    expect(screen.getByText("Checked 2 sources")).toBeInTheDocument()
+    const sources = screen.getByText("Sources").parentElement!
+    expect(within(sources).getByText(citation.title)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "INC-1042" })).toBeInTheDocument()
+    expect(navigation.replace).toHaveBeenCalledWith("/assistant?c=s1", { scroll: false })
+  })
+
+  it("shows the error and lets the user retry", async () => {
+    const user = userEvent.setup()
+    vi.spyOn(apiClient, "sendChatMessage")
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(reply)
+    renderWithProviders(<AssistantWorkspace />)
+
+    await user.click(await screen.findByRole("button", { name: /INC-1035/ }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /could not reach the assistant/i,
+    )
+    await user.click(screen.getByRole("button", { name: /try again/i }))
+    expect(await screen.findByText(/check the uplink first/i)).toBeInTheDocument()
+  })
+
+  it("stopping gives the question back for editing", async () => {
+    const user = userEvent.setup()
+    vi.spyOn(apiClient, "sendChatMessage").mockImplementation(
+      (_content, _session, signal) =>
+        new Promise((_, reject) =>
+          signal?.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          ),
+        ),
+    )
+    renderWithProviders(<AssistantWorkspace />)
+
+    const input = await screen.findByLabelText("Message the assistant")
+    await user.type(input, "Which tickets are open?{Enter}")
+    await user.click(screen.getByRole("button", { name: /stop/i }))
+
+    expect(input).toHaveValue("Which tickets are open?")
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+  })
+})
