@@ -51,7 +51,7 @@ export function EmptyState({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t pt-4 text-xs text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">
           <EyeIcon className="size-3.5" />
-          Read-only: it can look things up, never change them.
+          It looks things up, and can draft a ticket change for you to confirm.
         </span>
         {tools && tools.items.length > 0 && (
           <span>
@@ -59,7 +59,9 @@ export function EmptyState({
           </span>
         )}
         {tools && (
-          <span className="font-mono sm:ml-auto">{tools.model} · running locally</span>
+          <span className="font-mono sm:ml-auto">
+            {tools.model} · {tools.local ? "running locally" : "hosted"}
+          </span>
         )}
       </div>
     </div>

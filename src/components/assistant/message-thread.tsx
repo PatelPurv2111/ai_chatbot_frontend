@@ -4,22 +4,31 @@ import { format } from "date-fns"
 import { AlertCircleIcon, CheckIcon, CopyIcon, RotateCcwIcon } from "lucide-react"
 import { memo, useMemo, useState } from "react"
 
+import { AnswerFeedback, type RateAnswer } from "@/components/assistant/answer-feedback"
 import { AnswerText } from "@/components/assistant/answer-text"
 import { SourceList, focusSource } from "@/components/assistant/source-list"
-import { ToolTrail } from "@/components/assistant/tool-trail"
+import { LiveToolList, ToolTrail, type LiveCall } from "@/components/assistant/tool-trail"
+import { DraftedChanges } from "@/components/changes/drafted-changes"
 import { WorkingIndicator } from "@/components/assistant/working-indicator"
+import { BrandMark } from "@/components/brand"
 import { Button } from "@/components/ui/button"
-import type { ChatMessage } from "@/lib/api/types"
+import type { ChatCitation, ChatMessage } from "@/lib/api/types"
+import { cn } from "@/lib/utils"
 
 const time = (value: string | number) => format(new Date(value), "HH:mm")
 
-function AssistantMark() {
+/** The company mark as the assistant's avatar; glows while an answer is written. */
+function AssistantMark({ working = false }: { working?: boolean }) {
   return (
     <span
       aria-hidden
-      className="flex size-6 shrink-0 items-center justify-center rounded-md bg-foreground font-mono text-[0.62rem] font-bold tracking-tight text-background"
+      className={cn(
+        "flex size-7 shrink-0 items-center justify-center rounded-lg border bg-card shadow-xs transition-shadow",
+        working &&
+          "animate-pulse border-brand-green/40 ring-3 ring-brand-green/15 motion-reduce:animate-none",
+      )}
     >
-      SA
+      <BrandMark className="size-5" />
     </span>
   )
 }
@@ -28,7 +37,7 @@ function UserMark({ initial }: { initial: string }) {
   return (
     <span
       aria-hidden
-      className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/12 text-[0.7rem] font-semibold text-primary uppercase ring-1 ring-primary/20"
+      className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/12 text-[0.7rem] font-semibold text-primary uppercase ring-1 ring-primary/20"
     >
       {initial}
     </span>
@@ -83,9 +92,11 @@ function CopyButton({ text }: { text: string }) {
 const Answer = memo(function Answer({
   message,
   onOpenTicket,
+  onRate,
 }: {
   message: ChatMessage
   onOpenTicket: (ticketId: string) => void
+  onRate: RateAnswer
 }) {
   const citations = useMemo(
     () => new Map(message.citations.map((citation) => [citation.source, citation])),
@@ -109,6 +120,7 @@ const Answer = memo(function Answer({
           onOpenTicket={onOpenTicket}
         />
         <SourceList citations={message.citations} messageId={message.id} />
+        <DraftedChanges calls={message.tool_calls} />
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
           <span>
             Assistant · {time(message.created_at)}
@@ -116,6 +128,7 @@ const Answer = memo(function Answer({
           </span>
           <CopyButton text={message.content} />
         </div>
+        <AnswerFeedback message={message} onRate={onRate} />
       </div>
     </div>
   )
@@ -125,6 +138,47 @@ export type PendingTurn = {
   question: string
   startedAt: number
   error?: string
+  /** Lookups so far, in order; each gains a record when it finishes. */
+  calls: LiveCall[]
+  /** Answer text streamed so far. */
+  text: string
+  citations: ChatCitation[]
+}
+
+function Caret() {
+  return (
+    <span
+      aria-hidden
+      className="ml-0.5 inline-block h-[1.05em] w-[0.5ch] translate-y-[0.18em] animate-pulse rounded-[1px] bg-primary/70 motion-reduce:animate-none"
+    />
+  )
+}
+
+function StreamingAnswer({
+  pending,
+  onOpenTicket,
+}: {
+  pending: PendingTurn
+  onOpenTicket: (ticketId: string) => void
+}) {
+  const citations = new Map(pending.citations.map((c) => [c.source, c]))
+  const tickets = new Set(pending.calls.flatMap((call) => call.record?.ticket_ids ?? []))
+  return (
+    <div className="space-y-3" aria-live="polite" aria-busy>
+      {!pending.text && <WorkingIndicator startedAt={pending.startedAt} />}
+      <LiveToolList calls={pending.calls} />
+      {pending.text && (
+        <AnswerText
+          content={pending.text}
+          citations={citations}
+          tickets={tickets}
+          onCite={() => {}}
+          onOpenTicket={onOpenTicket}
+          trailing={<Caret />}
+        />
+      )}
+    </div>
+  )
 }
 
 export function MessageThread({
@@ -133,12 +187,14 @@ export function MessageThread({
   initial,
   onOpenTicket,
   onRetry,
+  onRate,
 }: {
   messages: ChatMessage[]
   pending: PendingTurn | null
   initial: string
   onOpenTicket: (ticketId: string) => void
   onRetry: () => void
+  onRate: RateAnswer
 }) {
   return (
     <ol className="space-y-8" aria-label="Conversation">
@@ -151,7 +207,7 @@ export function MessageThread({
               initial={initial}
             />
           ) : (
-            <Answer message={message} onOpenTicket={onOpenTicket} />
+            <Answer message={message} onOpenTicket={onOpenTicket} onRate={onRate} />
           )}
         </li>
       ))}
@@ -165,7 +221,7 @@ export function MessageThread({
             />
           </li>
           <li className="flex gap-3">
-            <AssistantMark />
+            <AssistantMark working={!pending.error} />
             <div className="min-w-0 flex-1 pt-0.5">
               {pending.error ? (
                 <div
@@ -180,7 +236,7 @@ export function MessageThread({
                   </Button>
                 </div>
               ) : (
-                <WorkingIndicator startedAt={pending.startedAt} />
+                <StreamingAnswer pending={pending} onOpenTicket={onOpenTicket} />
               )}
             </div>
           </li>

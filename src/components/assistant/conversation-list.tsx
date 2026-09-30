@@ -51,6 +51,7 @@ function when(value: string) {
 export function ConversationList({
   sessions,
   loading,
+  error,
   activeId,
   onSelect,
   onNew,
@@ -58,6 +59,8 @@ export function ConversationList({
 }: {
   sessions: ChatSession[] | undefined
   loading: boolean
+  /** Set when the history could not be loaded. */
+  error?: string
   activeId: string | null
   onSelect: (id: string) => void
   onNew: () => void
@@ -97,6 +100,10 @@ export function ConversationList({
               <Skeleton key={index} className="h-11 w-full rounded-md" />
             ))}
           </div>
+        ) : error ? (
+          <p role="alert" className="px-2 pt-3 text-sm leading-relaxed text-destructive">
+            Could not load your conversations. {error}
+          </p>
         ) : !sessions?.length ? (
           <p className="px-2 pt-3 text-sm leading-relaxed text-muted-foreground">
             Nothing here yet. Questions you ask are kept here so you can pick them up

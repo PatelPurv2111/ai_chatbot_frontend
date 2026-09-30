@@ -1,11 +1,17 @@
 import "@testing-library/jest-dom/vitest"
 
 import { cleanup } from "@testing-library/react"
-import { afterEach, vi } from "vitest"
+import { afterEach, beforeEach, vi } from "vitest"
+
+import { signIn, signOut } from "@/lib/auth/session"
+
+// Most tests run as a signed-in development user; auth tests sign out first.
+beforeEach(() => signIn("nikunj"))
 
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  signOut()
 })
 
 // jsdom lacks these browser APIs used by Recharts and the sidebar.

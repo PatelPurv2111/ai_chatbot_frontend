@@ -1,10 +1,13 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
-import { AlertCircleIcon, MessageSquareIcon } from "lucide-react"
-import type { ReactNode } from "react"
+import { AlertCircleIcon, ArrowLeftIcon, MessageSquareIcon } from "lucide-react"
+import { type ReactNode, useState } from "react"
 
+import { TicketChanges } from "@/components/changes/ticket-changes"
+import { SimilarIncidents } from "@/components/tickets/similar-incidents"
 import { PriorityBadge, StatusBadge } from "@/components/tickets/ticket-badges"
+import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import {
   Sheet,
@@ -80,7 +83,13 @@ function Comments({ ticketId }: { ticketId: string }) {
   )
 }
 
-function TicketDetail({ ticketId }: { ticketId: string }) {
+function TicketDetail({
+  ticketId,
+  onOpen,
+}: {
+  ticketId: string
+  onOpen: (ticketId: string) => void
+}) {
   const ticket = useQuery({
     queryKey: ["ticket", ticketId],
     queryFn: ({ signal }) => apiClient.getTicket(ticketId, signal),
@@ -147,7 +156,39 @@ function TicketDetail({ ticketId }: { ticketId: string }) {
           </h3>
           <Comments ticketId={data.id} />
         </section>
+        <Separator />
+        <TicketChanges ticket={data} />
+        <Separator />
+        <SimilarIncidents ticketId={data.id} onOpen={onOpen} />
       </div>
+    </>
+  )
+}
+
+/** Keeps the tickets opened from "Seen before", so the user can step back. */
+function TicketTrail({ ticketId }: { ticketId: string }) {
+  const [trail, setTrail] = useState<string[]>([ticketId])
+  const current = trail[trail.length - 1]
+  return (
+    <>
+      {trail.length > 1 && (
+        <div className="px-4 pt-3">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="-ml-2 text-muted-foreground"
+            onClick={() => setTrail((previous) => previous.slice(0, -1))}
+          >
+            <ArrowLeftIcon data-icon="inline-start" />
+            Back to {trail[trail.length - 2]}
+          </Button>
+        </div>
+      )}
+      <TicketDetail
+        key={current}
+        ticketId={current}
+        onOpen={(next) => setTrail((previous) => [...previous, next])}
+      />
     </>
   )
 }
@@ -162,7 +203,8 @@ export function TicketDetailSheet({
   return (
     <Sheet open={ticketId !== null} onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full sm:max-w-lg">
-        {ticketId && <TicketDetail ticketId={ticketId} />}
+        {/* Keyed: opening another ticket from outside starts a fresh trail. */}
+        {ticketId && <TicketTrail key={ticketId} ticketId={ticketId} />}
       </SheetContent>
     </Sheet>
   )

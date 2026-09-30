@@ -1,15 +1,25 @@
 "use client"
 
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   BookOpenIcon,
-  EyeIcon,
+  LogOutIcon,
   MessageSquareIcon,
-  SparklesIcon,
+  PencilLineIcon,
+  SettingsIcon,
+  ShieldCheckIcon,
   TicketIcon,
 } from "lucide-react"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
-import type { ReactNode } from "react"
+import { usePathname, useRouter } from "next/navigation"
+import { type ReactNode, useEffect } from "react"
+
+import { BrandMark, COMPANY_NAME, PRODUCT_NAME } from "@/components/brand"
+import { Button } from "@/components/ui/button"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { apiClient } from "@/lib/api/client"
+import { displayName, signOut, useSession } from "@/lib/auth/session"
+import { roleLabel } from "@/lib/roles"
 
 import { PlatformStatus } from "@/components/platform-status"
 import { Badge } from "@/components/ui/badge"
@@ -40,14 +50,134 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 
 const workspaceLinks = [
   { href: "/", label: "Tickets", icon: TicketIcon },
+  { href: "/changes", label: "Changes", icon: PencilLineIcon },
   { href: "/knowledge", label: "Knowledge", icon: BookOpenIcon },
   { href: "/assistant", label: "Assistant", icon: MessageSquareIcon },
 ]
 
+const accountLinks = [{ href: "/settings", label: "Settings", icon: SettingsIcon }]
+
 // Pages that manage their own full-height layout (no page padding).
 const fullBleedPaths = ["/assistant"]
 
-const developmentUser = process.env.NEXT_PUBLIC_DEV_USER
+// Shown without the workspace chrome and without signing in first.
+const publicPaths = ["/login"]
+
+function UserCard() {
+  const router = useRouter()
+  const queryClient = useQueryClient()
+  const session = useSession()
+  const me = useQuery({
+    queryKey: ["me"],
+    queryFn: ({ signal }) => apiClient.getMe(signal),
+    staleTime: 5 * 60_000,
+  })
+  if (session.status !== "signed-in") return null
+  const name = me.data?.username ?? displayName(session.user)
+  const role = me.data?.roles.map(roleLabel).join(", ")
+
+  function onSignOut() {
+    signOut()
+    queryClient.clear()
+    router.replace("/login")
+  }
+
+  return (
+    <div className="flex items-center gap-2.5 rounded-lg border bg-muted/40 p-2 group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:p-0">
+      <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-navy text-sm font-semibold text-white group-data-[collapsible=icon]:hidden">
+        {name.charAt(0)}
+      </div>
+      <div className="min-w-0 flex-1 leading-tight group-data-[collapsible=icon]:hidden">
+        <p className="truncate text-sm font-medium">{name}</p>
+        <p className="truncate text-xs text-muted-foreground">
+          {role ?? "Development identity"}
+        </p>
+      </div>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Sign out"
+              onClick={onSignOut}
+              className="text-muted-foreground hover:text-foreground"
+            />
+          }
+        >
+          <LogOutIcon />
+        </TooltipTrigger>
+        <TooltipContent side="right">Sign out</TooltipContent>
+      </Tooltip>
+    </div>
+  )
+}
+
+/**
+ * Says how ticket changes are handled here, and how many are waiting on this
+ * person. Replaces the read-only badge now that approved changes can be applied.
+ */
+function ApprovalBadge() {
+  const waiting = useQuery({
+    queryKey: ["changes"],
+    queryFn: ({ signal }) => apiClient.getChanges(false, signal),
+    staleTime: 60_000,
+  })
+  const count = waiting.data?.items.filter((change) => change.can.approve).length ?? 0
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Link
+            href="/changes"
+            className="hidden sm:inline-flex"
+            aria-label={
+              count > 0
+                ? `${count} changes waiting for your approval`
+                : "Ticket changes need approval"
+            }
+          />
+        }
+      >
+        <Badge variant="outline" className="gap-1">
+          <ShieldCheckIcon data-icon="inline-start" />
+          {count > 0 ? `${count} to approve` : "Approvals on"}
+        </Badge>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">
+        Ticket changes are confirmed, and status and priority also need a second
+        person&apos;s approval.
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** Holds the workspace until a session exists; otherwise sends to /login. */
+function RequireSession({ children }: { children: ReactNode }) {
+  const router = useRouter()
+  const pathname = usePathname()
+  const queryClient = useQueryClient()
+  const session = useSession()
+
+  useEffect(() => {
+    if (session.status !== "signed-out") return
+    // Covers sign-out in another tab and a rejected identity (401).
+    queryClient.clear()
+    router.replace(
+      pathname === "/" ? "/login" : `/login?next=${encodeURIComponent(pathname)}`,
+    )
+  }, [session.status, pathname, router, queryClient])
+
+  if (session.status !== "signed-in") {
+    return (
+      <div className="flex min-h-svh items-center justify-center" aria-busy>
+        <BrandMark className="size-10 animate-pulse motion-reduce:animate-none" />
+      </div>
+    )
+  }
+  return children
+}
 
 function AppSidebar() {
   const pathname = usePathname()
@@ -58,13 +188,11 @@ function AppSidebar() {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" render={<Link href="/" />}>
-              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-gradient-to-br from-sidebar-primary to-indigo-600 text-sidebar-primary-foreground shadow-sm">
-                <SparklesIcon className="size-4" />
-              </div>
+              <BrandMark className="size-8" />
               <div className="grid flex-1 text-left leading-tight">
-                <span className="truncate font-semibold">Service Assistant</span>
+                <span className="truncate font-semibold">{PRODUCT_NAME}</span>
                 <span className="truncate text-xs text-muted-foreground">
-                  Operations workspace
+                  {COMPANY_NAME}
                 </span>
               </div>
             </SidebarMenuButton>
@@ -95,20 +223,33 @@ function AppSidebar() {
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+        <SidebarGroup>
+          <SidebarGroupLabel>Account</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {accountLinks.map((link) => (
+                <SidebarMenuItem key={link.href}>
+                  <SidebarMenuButton
+                    isActive={
+                      link.href === "/"
+                        ? pathname === "/"
+                        : pathname.startsWith(link.href)
+                    }
+                    tooltip={link.label}
+                    render={<Link href={link.href} />}
+                  >
+                    <link.icon />
+                    <span>{link.label}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
       </SidebarContent>
-      {developmentUser && (
-        <SidebarFooter className="group-data-[collapsible=icon]:hidden">
-          <div className="flex items-center gap-2.5 rounded-lg border bg-muted/40 p-2">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary uppercase">
-              {developmentUser.slice(0, 1)}
-            </div>
-            <div className="min-w-0 leading-tight">
-              <p className="truncate text-sm font-medium capitalize">{developmentUser}</p>
-              <p className="truncate text-xs text-muted-foreground">Development user</p>
-            </div>
-          </div>
-        </SidebarFooter>
-      )}
+      <SidebarFooter>
+        <UserCard />
+      </SidebarFooter>
       <SidebarRail />
     </Sidebar>
   )
@@ -116,9 +257,22 @@ function AppSidebar() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname()
+  if (publicPaths.includes(pathname)) {
+    return <TooltipProvider>{children}</TooltipProvider>
+  }
+  return (
+    <RequireSession>
+      <Workspace>{children}</Workspace>
+    </RequireSession>
+  )
+}
+
+function Workspace({ children }: { children: ReactNode }) {
+  const pathname = usePathname()
   const current =
-    workspaceLinks.find((link) => link.href !== "/" && pathname.startsWith(link.href)) ??
-    workspaceLinks[0]
+    [...workspaceLinks, ...accountLinks].find(
+      (link) => link.href !== "/" && pathname.startsWith(link.href),
+    ) ?? workspaceLinks[0]
 
   return (
     <TooltipProvider>
@@ -139,10 +293,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </BreadcrumbList>
             </Breadcrumb>
             <div className="ml-auto flex items-center gap-2">
-              <Badge variant="outline" className="hidden gap-1 sm:inline-flex">
-                <EyeIcon data-icon="inline-start" />
-                Read-only
-              </Badge>
+              <ApprovalBadge />
               <PlatformStatus />
             </div>
           </header>

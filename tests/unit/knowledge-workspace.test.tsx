@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest"
 
 import { highlight } from "@/components/knowledge/citation-card"
 import { KnowledgeWorkspace } from "@/components/knowledge/knowledge-workspace"
+import { DocumentPreviewProvider } from "@/components/knowledge/document-preview"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { apiClient } from "@/lib/api/client"
 
@@ -13,7 +14,9 @@ function renderWorkspace() {
   return render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
-        <KnowledgeWorkspace />
+        <DocumentPreviewProvider>
+          <KnowledgeWorkspace />
+        </DocumentPreviewProvider>
       </TooltipProvider>
     </QueryClientProvider>,
   )
@@ -103,5 +106,41 @@ describe("highlight", () => {
     )
 
     expect(container.querySelectorAll("mark")).toHaveLength(2)
+  })
+
+  it("opens the cited page of the source document", async () => {
+    const user = userEvent.setup()
+    vi.spyOn(apiClient, "getKnowledgeDocuments").mockResolvedValue(documents)
+    vi.spyOn(apiClient, "searchKnowledge").mockResolvedValue({
+      query: "fibre",
+      terms: ["fibre"],
+      results: [
+        {
+          citation: {
+            document_id: "d1",
+            title: "Network Troubleshooting Runbook",
+            version: 1,
+            page: 2,
+            section: "3 Diagnosis",
+          },
+          snippet: "Alarm LNK-DOWN-17 means the primary fibre uplink is down.",
+          score: 0.03,
+          classification: "internal",
+        },
+      ],
+    })
+    const getFile = vi
+      .spyOn(apiClient, "getDocumentFile")
+      .mockResolvedValue(new Blob(["%PDF-1.7"], { type: "application/pdf" }))
+    URL.createObjectURL = vi.fn(() => "blob:preview")
+    URL.revokeObjectURL = vi.fn()
+    renderWorkspace()
+
+    await user.type(screen.getByLabelText("Search knowledge"), "fibre{Enter}")
+    await user.click(await screen.findByRole("button", { name: /open page 2/i }))
+
+    const frame = await screen.findByTitle("Network Troubleshooting Runbook, page 2")
+    expect(frame).toHaveAttribute("src", "blob:preview#page=2&view=FitH")
+    expect(getFile).toHaveBeenCalledWith("d1", expect.any(AbortSignal))
   })
 })

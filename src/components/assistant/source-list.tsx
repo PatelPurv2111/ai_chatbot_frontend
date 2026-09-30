@@ -1,6 +1,10 @@
-import { ChevronRightIcon } from "lucide-react"
+"use client"
+
+import { BookOpenIcon, ChevronRightIcon } from "lucide-react"
 
 import { ClassificationBadge } from "@/components/knowledge/classification-badge"
+import { useDocumentPreview } from "@/components/knowledge/document-preview"
+import { Button } from "@/components/ui/button"
 import type { ChatCitation } from "@/lib/api/types"
 import { cn } from "@/lib/utils"
 
@@ -14,6 +18,7 @@ function SourceRow({
   citation: ChatCitation
   messageId: string
 }) {
+  const openPreview = useDocumentPreview()
   return (
     <li
       id={sourceAnchor(messageId, citation.source)}
@@ -29,10 +34,21 @@ function SourceRow({
             <p className="text-sm leading-snug font-medium">{citation.title}</p>
             <ClassificationBadge classification={citation.classification} />
           </div>
-          <p className="text-xs text-muted-foreground">
-            Page {citation.page}
-            {citation.section && <> · {citation.section}</>} · v{citation.version}
-          </p>
+          <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+            <span>
+              Page {citation.page}
+              {citation.section && <> · {citation.section}</>} · v{citation.version}
+            </span>
+            <Button
+              size="xs"
+              variant="link"
+              className="h-auto px-0"
+              onClick={() => openPreview(citation)}
+            >
+              <BookOpenIcon data-icon="inline-start" />
+              Open page {citation.page}
+            </Button>
+          </div>
           <p className="line-clamp-3 text-[0.82rem] leading-relaxed text-muted-foreground group-data-[flash=true]/source:line-clamp-none">
             {citation.snippet}
           </p>

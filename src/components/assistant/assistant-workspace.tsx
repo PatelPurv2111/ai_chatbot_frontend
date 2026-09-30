@@ -20,15 +20,44 @@ import {
 } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, apiClient } from "@/lib/api/client"
-import type { ChatSessionDetail, SendMessageResponse } from "@/lib/api/types"
-
-const developmentUser = process.env.NEXT_PUBLIC_DEV_USER
-const displayName = developmentUser
-  ? developmentUser.charAt(0).toUpperCase() + developmentUser.slice(1)
-  : undefined
+import { displayName, useSession } from "@/lib/auth/session"
+import type {
+  ChatFeedback,
+  ChatSessionDetail,
+  ChatStreamEvent,
+  SendMessageResponse,
+} from "@/lib/api/types"
 
 const sessionsKey = ["chat", "sessions"] as const
 const sessionKey = (id: string) => ["chat", "session", id] as const
+
+/** Applies one stream event to the answer being written. */
+export function applyStreamEvent(turn: PendingTurn, event: ChatStreamEvent): PendingTurn {
+  switch (event.type) {
+    case "tool_started":
+      return {
+        ...turn,
+        calls: [
+          ...turn.calls,
+          { id: event.id, name: event.name, arguments: event.arguments },
+        ],
+      }
+    case "tool_finished":
+      return {
+        ...turn,
+        citations: event.citations,
+        calls: turn.calls.map((call) =>
+          call.id === event.call.id ? { ...call, record: event.call } : call,
+        ),
+      }
+    case "delta":
+      return { ...turn, text: turn.text + event.text }
+    case "reset":
+      return { ...turn, text: "" }
+    default:
+      return turn
+  }
+}
 
 function friendlyError(error: unknown) {
   if (error instanceof ApiError) return error.message
@@ -43,6 +72,8 @@ export function AssistantWorkspace() {
   const [createdId, setCreatedId] = useState<string | null>(null)
   const sessionId = searchParams.get("c") ?? createdId
   const queryClient = useQueryClient()
+  const auth = useSession()
+  const name = auth.status === "signed-in" ? displayName(auth.user) : undefined
 
   const [draft, setDraft] = useState("")
   const [pending, setPending] = useState<PendingTurn | null>(null)
@@ -50,6 +81,8 @@ export function AssistantWorkspace() {
   const [historyOpen, setHistoryOpen] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  // Follow new text only while the reader is at the bottom of the thread.
+  const pinnedRef = useRef(true)
   const inputRef = useRef<HTMLTextAreaElement>(null)
 
   const tools = useQuery({
@@ -78,7 +111,12 @@ export function AssistantWorkspace() {
 
   const send = useMutation({
     mutationFn: ({ question, signal }: { question: string; signal: AbortSignal }) =>
-      apiClient.sendChatMessage(question, sessionId, signal),
+      apiClient.streamChatMessage(
+        question,
+        sessionId,
+        (event) => setPending((turn) => turn && applyStreamEvent(turn, event)),
+        signal,
+      ),
     onSuccess: (response: SendMessageResponse) => {
       const id = response.session.id
       queryClient.setQueryData<ChatSessionDetail>(sessionKey(id), (current) => ({
@@ -111,13 +149,36 @@ export function AssistantWorkspace() {
     if (!trimmed || send.isPending) return
     const controller = new AbortController()
     abortRef.current = controller
-    setPending({ question: trimmed, startedAt: Date.now() })
+    setPending({
+      question: trimmed,
+      startedAt: Date.now(),
+      calls: [],
+      text: "",
+      citations: [],
+    })
+    pinnedRef.current = true
     setDraft("")
     send.mutate({ question: trimmed, signal: controller.signal })
   }
 
   const retry = () => pending && ask(pending.question)
   const stop = () => abortRef.current?.abort()
+
+  // Save a rating and show it at once in the open conversation.
+  async function rateAnswer(messageId: string, feedback: ChatFeedback | null) {
+    await apiClient.rateAnswer(messageId, feedback)
+    if (!sessionId) return
+    queryClient.setQueryData<ChatSessionDetail>(
+      sessionKey(sessionId),
+      (current) =>
+        current && {
+          ...current,
+          messages: current.messages.map((message) =>
+            message.id === messageId ? { ...message, feedback } : message,
+          ),
+        },
+    )
+  }
 
   async function deleteSession(id: string) {
     await apiClient.deleteChatSession(id)
@@ -129,12 +190,21 @@ export function AssistantWorkspace() {
   // Abort an in-flight answer when leaving the page.
   useEffect(() => () => abortRef.current?.abort(), [])
 
-  // Keep the newest turn in view as questions and answers arrive.
+  // Keep the newest turn in view as questions and answers arrive, unless the
+  // reader has scrolled up to read something earlier.
   const messageCount = session.data?.messages.length ?? 0
+  const streamed = (pending?.text.length ?? 0) + (pending?.calls.length ?? 0)
   useLayoutEffect(() => {
     const element = scrollRef.current
-    if (element) element.scrollTo({ top: element.scrollHeight, behavior: "smooth" })
-  }, [messageCount, pending?.question, pending?.error])
+    if (element && pinnedRef.current) element.scrollTo({ top: element.scrollHeight })
+  }, [messageCount, pending?.question, pending?.error, streamed])
+
+  function onThreadScroll() {
+    const element = scrollRef.current
+    if (!element) return
+    pinnedRef.current =
+      element.scrollHeight - element.scrollTop - element.clientHeight < 80
+  }
 
   useEffect(() => {
     inputRef.current?.focus()
@@ -149,6 +219,7 @@ export function AssistantWorkspace() {
     <ConversationList
       sessions={sessions.data?.items}
       loading={sessions.isPending}
+      error={sessions.isError ? friendlyError(sessions.error) : undefined}
       activeId={sessionId}
       onSelect={selectSession}
       onNew={() => selectSession(null)}
@@ -183,10 +254,14 @@ export function AssistantWorkspace() {
           )}
         </div>
 
-        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+        <div
+          ref={scrollRef}
+          onScroll={onThreadScroll}
+          className="min-h-0 flex-1 overflow-y-auto"
+        >
           <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 py-6 md:px-8 md:py-10">
             {showEmpty ? (
-              <EmptyState name={displayName} tools={tools.data} onPick={ask} />
+              <EmptyState name={name} tools={tools.data} onPick={ask} />
             ) : missing ? (
               <div className="m-auto flex max-w-sm flex-col items-center gap-3 text-center">
                 <AlertCircleIcon className="size-6 text-muted-foreground" />
@@ -215,9 +290,10 @@ export function AssistantWorkspace() {
               <MessageThread
                 messages={messages}
                 pending={pending}
-                initial={displayName?.charAt(0) ?? "Y"}
+                initial={name?.charAt(0) ?? "Y"}
                 onOpenTicket={setOpenTicket}
                 onRetry={retry}
+                onRate={rateAnswer}
               />
             )}
           </div>

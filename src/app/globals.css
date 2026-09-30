@@ -5,6 +5,8 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  --color-brand-navy: var(--brand-navy);
+  --color-brand-green: var(--brand-green);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   /* Geist is loaded by next/font in layout.tsx as --font-geist-sans. */
@@ -50,6 +52,9 @@
 }
 
 :root {
+  /* Alterego Technology brand colours, sampled from the logo. */
+  --brand-navy: #10304f;
+  --brand-green: #009048;
   /* Single-series data colour (validated for the light surface). */
   --series-1: #2a78d6;
   --background: oklch(0.985 0.002 247);

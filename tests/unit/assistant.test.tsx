@@ -4,14 +4,18 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AnswerText, parseBlocks } from "@/components/assistant/answer-text"
-import { AssistantWorkspace } from "@/components/assistant/assistant-workspace"
+import {
+  AssistantWorkspace,
+  applyStreamEvent,
+} from "@/components/assistant/assistant-workspace"
 import {
   WORKING_PHRASES,
   WorkingIndicator,
 } from "@/components/assistant/working-indicator"
+import { DocumentPreviewProvider } from "@/components/knowledge/document-preview"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { apiClient } from "@/lib/api/client"
-import type { ChatCitation, SendMessageResponse } from "@/lib/api/types"
+import type { ChatCitation, ChatStreamEvent, SendMessageResponse } from "@/lib/api/types"
 
 const navigation = vi.hoisted(() => ({
   params: new URLSearchParams(),
@@ -87,7 +91,9 @@ function renderWithProviders(ui: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <TooltipProvider>{ui}</TooltipProvider>
+      <TooltipProvider>
+        <DocumentPreviewProvider>{ui}</DocumentPreviewProvider>
+      </TooltipProvider>
     </QueryClientProvider>,
   )
 }
@@ -99,6 +105,7 @@ beforeEach(() => {
   vi.spyOn(apiClient, "getChatSessions").mockResolvedValue({ items: [] })
   vi.spyOn(apiClient, "getChatTools").mockResolvedValue({
     model: "qwen2.5:3b",
+    local: true,
     items: [{ name: "find_tickets", label: "Search tickets", description: "" }],
   })
 })
@@ -174,25 +181,54 @@ describe("WorkingIndicator", () => {
 })
 
 describe("AssistantWorkspace", () => {
-  it("sends a question and shows the cited answer with its lookups", async () => {
+  it("streams lookups and text, then shows the stored answer", async () => {
     const user = userEvent.setup()
-    let resolve!: (value: SendMessageResponse) => void
+    let emit!: (event: ChatStreamEvent) => void
+    let finish!: (value: SendMessageResponse) => void
     const send = vi
-      .spyOn(apiClient, "sendChatMessage")
-      .mockImplementation(() => new Promise((done) => (resolve = done)))
+      .spyOn(apiClient, "streamChatMessage")
+      .mockImplementation((_content, _session, onEvent) => {
+        emit = (event) => act(() => onEvent(event))
+        return new Promise((done) => (finish = done))
+      })
     renderWithProviders(<AssistantWorkspace />)
 
     expect(await screen.findByText(/what are you working on/i)).toBeInTheDocument()
     await user.type(screen.getByLabelText("Message the assistant"), "LNK-DOWN-17?{Enter}")
 
-    expect(send).toHaveBeenCalledWith("LNK-DOWN-17?", null, expect.any(AbortSignal))
+    expect(send).toHaveBeenCalledWith(
+      "LNK-DOWN-17?",
+      null,
+      expect.any(Function),
+      expect.any(AbortSignal),
+    )
     expect(screen.getByRole("status")).toHaveTextContent(WORKING_PHRASES[0])
     expect(screen.getByRole("button", { name: /stop/i })).toBeInTheDocument()
 
-    await act(async () => resolve(reply))
+    emit({
+      type: "tool_started",
+      id: "c1",
+      name: "search_knowledge",
+      arguments: { query: "LNK-DOWN-17" },
+    })
+    expect(screen.getByText("Searching documents for")).toBeInTheDocument()
 
-    expect(await screen.findByText(/check the uplink first/i)).toBeInTheDocument()
-    expect(screen.getByText("Checked 2 sources")).toBeInTheDocument()
+    emit({
+      type: "tool_finished",
+      call: reply.assistant_message.tool_calls[0],
+      citations: [citation],
+    })
+    expect(screen.getByText("Found 1 passage")).toBeInTheDocument()
+
+    emit({ type: "delta", text: "Check the uplink" })
+    emit({ type: "delta", text: " first [1]." })
+    expect(screen.getByText(/check the uplink first/i)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /source 1/i })).toBeInTheDocument()
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+
+    await act(async () => finish(reply))
+
+    expect(await screen.findByText("Checked 2 sources")).toBeInTheDocument()
     const sources = screen.getByText("Sources").parentElement!
     expect(within(sources).getByText(citation.title)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "INC-1042" })).toBeInTheDocument()
@@ -201,7 +237,7 @@ describe("AssistantWorkspace", () => {
 
   it("shows the error and lets the user retry", async () => {
     const user = userEvent.setup()
-    vi.spyOn(apiClient, "sendChatMessage")
+    vi.spyOn(apiClient, "streamChatMessage")
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValueOnce(reply)
     renderWithProviders(<AssistantWorkspace />)
@@ -217,8 +253,8 @@ describe("AssistantWorkspace", () => {
 
   it("stopping gives the question back for editing", async () => {
     const user = userEvent.setup()
-    vi.spyOn(apiClient, "sendChatMessage").mockImplementation(
-      (_content, _session, signal) =>
+    vi.spyOn(apiClient, "streamChatMessage").mockImplementation(
+      (_content, _session, _onEvent, signal) =>
         new Promise((_, reject) =>
           signal?.addEventListener("abort", () =>
             reject(new DOMException("Aborted", "AbortError")),
@@ -233,5 +269,14 @@ describe("AssistantWorkspace", () => {
 
     expect(input).toHaveValue("Which tickets are open?")
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
+  })
+})
+
+describe("applyStreamEvent", () => {
+  const empty = { question: "q", startedAt: 0, calls: [], text: "", citations: [] }
+
+  it("drops streamed text on reset", () => {
+    const withText = applyStreamEvent(empty, { type: "delta", text: "Let me check" })
+    expect(applyStreamEvent(withText, { type: "reset" }).text).toBe("")
   })
 })

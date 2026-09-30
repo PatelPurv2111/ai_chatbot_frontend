@@ -25,6 +25,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       className={geistSans.variable + " " + geistMono.variable + " h-full antialiased"}
       lang="en"
+      // next-themes sets the theme class before React hydrates.
+      suppressHydrationWarning
     >
       <body className="min-h-full">
         <Providers>

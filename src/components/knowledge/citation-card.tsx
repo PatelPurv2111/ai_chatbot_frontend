@@ -1,7 +1,11 @@
-import { FileTextIcon } from "lucide-react"
+"use client"
+
+import { BookOpenIcon, FileTextIcon } from "lucide-react"
 import { memo, type ReactNode } from "react"
 
 import { ClassificationBadge } from "@/components/knowledge/classification-badge"
+import { useDocumentPreview } from "@/components/knowledge/document-preview"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import type { KnowledgeSearchResult } from "@/lib/api/types"
 
@@ -38,6 +42,7 @@ export const CitationCard = memo(function CitationCard({
   rank: number
 }) {
   const { citation } = result
+  const openPreview = useDocumentPreview()
   return (
     <Card size="sm" className="transition-shadow hover:shadow-md">
       <CardHeader>
@@ -51,10 +56,27 @@ export const CitationCard = memo(function CitationCard({
           </CardTitle>
           <ClassificationBadge classification={result.classification} />
         </div>
-        <p className="text-xs text-muted-foreground">
-          Page {citation.page}
-          {citation.section && <> · {citation.section}</>} · v{citation.version}
-        </p>
+        <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+          <span>
+            Page {citation.page}
+            {citation.section && <> · {citation.section}</>} · v{citation.version}
+          </span>
+          <Button
+            size="xs"
+            variant="link"
+            className="h-auto px-0"
+            onClick={() =>
+              openPreview({
+                ...citation,
+                classification: result.classification,
+                snippet: result.snippet,
+              })
+            }
+          >
+            <BookOpenIcon data-icon="inline-start" />
+            Open page {citation.page}
+          </Button>
+        </div>
       </CardHeader>
       <CardContent>
         <blockquote className="border-l-2 pl-3 text-sm leading-relaxed text-muted-foreground">

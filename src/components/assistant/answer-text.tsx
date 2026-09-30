@@ -135,14 +135,25 @@ function renderInline(text: string, context: InlineContext): ReactNode[] {
   })
 }
 
-export function AnswerText({ content, ...context }: { content: string } & InlineContext) {
+export function AnswerText({
+  content,
+  trailing,
+  ...context
+}: {
+  content: string
+  /** Rendered at the end of the last block, e.g. a caret while streaming. */
+  trailing?: ReactNode
+} & InlineContext) {
+  const blocks = parseBlocks(content)
+  const end = (index: number) => (index === blocks.length - 1 ? trailing : null)
   return (
     <div className="space-y-3 text-[0.94rem] leading-7 text-foreground/90">
-      {parseBlocks(content).map((block, index) => {
+      {blocks.map((block, index) => {
         if (block.kind === "heading") {
           return (
             <p key={index} className="pt-1 font-semibold text-foreground">
               {renderInline(block.text, context)}
+              {end(index)}
             </p>
           )
         }
@@ -160,12 +171,18 @@ export function AnswerText({ content, ...context }: { content: string } & Inline
               {block.items.map((item, itemIndex) => (
                 <li key={itemIndex} className="pl-1">
                   {renderInline(item, context)}
+                  {itemIndex === block.items.length - 1 && end(index)}
                 </li>
               ))}
             </List>
           )
         }
-        return <p key={index}>{renderInline(block.text, context)}</p>
+        return (
+          <p key={index}>
+            {renderInline(block.text, context)}
+            {end(index)}
+          </p>
+        )
       })}
     </div>
   )

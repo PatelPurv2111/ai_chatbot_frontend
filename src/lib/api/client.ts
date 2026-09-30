@@ -1,25 +1,32 @@
 import type {
+  ChangeDraft,
+  ChangePolicy,
   ChatSessionDetail,
+  ChatStreamEvent,
+  ChatFeedback,
   ChatSessionList,
   ChatToolList,
+  DevelopmentIdentityList,
   HealthStatus,
+  Me,
+  Readiness,
   KnowledgeDocumentList,
   KnowledgeSearchResponse,
   SendMessageResponse,
+  SimilarIncidentList,
   Ticket,
+  TicketChange,
+  TicketChangeList,
   TicketComments,
   TicketList,
   TicketQuery,
 } from "@/lib/api/types"
+import { currentUser, signOut } from "@/lib/auth/session"
 
 const apiBaseUrl = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1"
 ).replace(/\/+$/, "")
 const apiOrigin = new URL(apiBaseUrl).origin
-
-// Development only: the backend accepts this header just when APP_ENV=development.
-// Replaced by the OIDC bearer token once company login is connected (Phase 4).
-const developmentUser = process.env.NEXT_PUBLIC_DEV_USER
 
 export class ApiError extends Error {
   constructor(
@@ -41,12 +48,21 @@ async function errorMessage(response: Response): Promise<string> {
   return "The API request could not be completed."
 }
 
-async function request(url: string, init: RequestInit = {}): Promise<Response> {
-  const headers: Record<string, string> = { Accept: "application/json" }
+async function request(
+  url: string,
+  init: RequestInit = {},
+  extraHeaders: Record<string, string> = {},
+): Promise<Response> {
+  const headers: Record<string, string> = { Accept: "application/json", ...extraHeaders }
   if (init.body) headers["Content-Type"] = "application/json"
+  // Development only: the backend accepts this header just when APP_ENV=development.
+  // Replaced by the OIDC bearer token once company login is connected (Phase 4).
+  const developmentUser = currentUser()
   if (developmentUser) headers["X-Development-User"] = developmentUser
 
   const response = await fetch(url, { ...init, headers })
+  // The identity is unknown or expired: back to the login page.
+  if (response.status === 401 && developmentUser) signOut()
   if (!response.ok) {
     throw new ApiError(await errorMessage(response), response.status)
   }
@@ -80,10 +96,65 @@ export function ticketsUrl({ query, status, priority, page, pageSize }: TicketQu
 const ticketUrl = (ticketId: string) =>
   `${apiBaseUrl}/tickets/${encodeURIComponent(ticketId)}`
 
+const changeUrl = (changeId: string) =>
+  `${apiBaseUrl}/changes/${encodeURIComponent(changeId)}`
+
+/** One step on a change: confirm, approve, reject, cancel, retry or revert. */
+async function changeStep(
+  changeId: string,
+  step: string,
+  body: unknown = {},
+): Promise<TicketChange> {
+  const response = await request(`${changeUrl(changeId)}/${step}`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  })
+  return response.json() as Promise<TicketChange>
+}
+
 const chatSessionUrl = (sessionId: string) =>
   `${apiBaseUrl}/chat/sessions/${encodeURIComponent(sessionId)}`
 
+/**
+ * Reads the NDJSON answer stream, calling ``onEvent`` for each event, and
+ * resolves with the stored turn. Errors before streaming arrive as HTTP statuses;
+ * errors after it starts arrive as an ``error`` event.
+ */
+async function streamChat(
+  content: string,
+  sessionId: string | null,
+  onEvent: (event: ChatStreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<SendMessageResponse> {
+  const response = await request(`${apiBaseUrl}/chat/messages/stream`, {
+    method: "POST",
+    body: JSON.stringify(sessionId ? { content, session_id: sessionId } : { content }),
+    signal,
+  })
+  if (!response.body) throw new ApiError("Streaming is not supported here.", 500)
+
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ""
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (value) buffer += value
+    const lines = buffer.split("\n")
+    buffer = done ? "" : (lines.pop() ?? "")
+    for (const line of lines) {
+      if (!line.trim()) continue
+      const event = JSON.parse(line) as ChatStreamEvent
+      if (event.type === "error") throw new ApiError(event.detail, 503)
+      onEvent(event)
+      if (event.type === "done") return event.response
+    }
+    if (done) break
+  }
+  throw new ApiError("The answer was cut off. Try again.", 502)
+}
+
 export const apiClient = {
+  getDevelopmentIdentities: (signal?: AbortSignal) =>
+    getJson<DevelopmentIdentityList>(`${apiBaseUrl}/auth/development-identities`, signal),
   getLiveHealth: (signal?: AbortSignal) =>
     getJson<HealthStatus>(`${apiOrigin}/health/live`, signal),
   getReadyHealth: (signal?: AbortSignal) =>
@@ -94,6 +165,46 @@ export const apiClient = {
     getJson<Ticket>(ticketUrl(ticketId), signal),
   getTicketComments: (ticketId: string, signal?: AbortSignal) =>
     getJson<TicketComments>(`${ticketUrl(ticketId)}/comments`, signal),
+  getSimilarIncidents: (ticketId: string, signal?: AbortSignal) =>
+    getJson<SimilarIncidentList>(`${ticketUrl(ticketId)}/similar`, signal),
+  rateSimilarIncident: async (ticketId: string, suggestedId: string, useful: boolean) => {
+    await request(
+      `${ticketUrl(ticketId)}/similar/${encodeURIComponent(suggestedId)}/feedback`,
+      { method: "PUT", body: JSON.stringify({ useful }) },
+    )
+  },
+  getChangePolicy: (signal?: AbortSignal) =>
+    getJson<ChangePolicy>(`${apiBaseUrl}/changes/policy`, signal),
+  getChanges: (openOnly: boolean, signal?: AbortSignal) =>
+    getJson<TicketChangeList>(
+      `${apiBaseUrl}/changes${openOnly ? "?open_only=true" : ""}`,
+      signal,
+    ),
+  getTicketChanges: (ticketId: string, signal?: AbortSignal) =>
+    getJson<TicketChangeList>(`${ticketUrl(ticketId)}/changes`, signal),
+  getChange: (changeId: string, signal?: AbortSignal) =>
+    getJson<TicketChange>(changeUrl(changeId), signal),
+  /**
+   * Drafts a change. Nothing is written to the ticket until it is confirmed.
+   * ``key`` makes a resend safe: the same key returns the first draft.
+   */
+  draftChange: async (draft: ChangeDraft, key: string): Promise<TicketChange> => {
+    const response = await request(
+      `${apiBaseUrl}/changes`,
+      { method: "POST", body: JSON.stringify(draft) },
+      { "Idempotency-Key": key },
+    )
+    return response.json() as Promise<TicketChange>
+  },
+  confirmChange: (changeId: string) => changeStep(changeId, "confirm", { confirm: true }),
+  approveChange: (changeId: string, note?: string) =>
+    changeStep(changeId, "approve", { confirm: true, note: note || null }),
+  rejectChange: (changeId: string, note: string) =>
+    changeStep(changeId, "reject", { note }),
+  cancelChange: (changeId: string) => changeStep(changeId, "cancel"),
+  retryChange: (changeId: string) => changeStep(changeId, "retry"),
+  revertChange: (changeId: string, reason?: string) =>
+    changeStep(changeId, "revert", { reason: reason || null }),
   searchKnowledge: (query: string, limit = 8, signal?: AbortSignal) =>
     getJson<KnowledgeSearchResponse>(
       `${apiBaseUrl}/knowledge/search?${new URLSearchParams({ q: query, limit: String(limit) })}`,
@@ -117,4 +228,29 @@ export const apiClient = {
       sessionId ? { content, session_id: sessionId } : { content },
       signal,
     ),
+  streamChatMessage: streamChat,
+  rateAnswer: async (messageId: string, feedback: ChatFeedback | null) => {
+    const url = `${apiBaseUrl}/chat/messages/${encodeURIComponent(messageId)}/feedback`
+    if (feedback === null) {
+      await request(url, { method: "DELETE" })
+      return
+    }
+    await request(url, { method: "PUT", body: JSON.stringify(feedback) })
+  },
+  getMe: (signal?: AbortSignal) => getJson<Me>(`${apiBaseUrl}/me`, signal),
+  /** Resolves on 503 too: a not-ready report still lists each service. */
+  getReadiness: async (signal?: AbortSignal): Promise<Readiness> => {
+    const response = await fetch(`${apiOrigin}/health/ready`, {
+      headers: { Accept: "application/json" },
+      signal,
+    })
+    if (response.status !== 200 && response.status !== 503) {
+      throw new ApiError(await errorMessage(response), response.status)
+    }
+    return response.json() as Promise<Readiness>
+  },
+  getDocumentFile: async (documentId: string, signal?: AbortSignal) => {
+    const url = `${apiBaseUrl}/knowledge/documents/${encodeURIComponent(documentId)}/file`
+    return (await request(url, { signal })).blob()
+  },
 }

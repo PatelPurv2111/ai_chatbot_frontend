@@ -1,6 +1,9 @@
 import {
   BookOpenTextIcon,
+  PencilLineIcon,
+  CheckIcon,
   ChevronRightIcon,
+  LoaderCircleIcon,
   FileSearchIcon,
   MessagesSquareIcon,
   TicketIcon,
@@ -16,6 +19,7 @@ const toolIcons: Record<string, LucideIcon> = {
   ticket_details: TicketIcon,
   read_ticket_comments: MessagesSquareIcon,
   search_knowledge: BookOpenTextIcon,
+  draft_ticket_change: PencilLineIcon,
 }
 
 const statusNotes: Record<Exclude<ToolStatus, "ok">, string> = {
@@ -98,5 +102,62 @@ export function ToolTrail({ calls }: { calls: ToolCallRecord[] }) {
         })}
       </ol>
     </details>
+  )
+}
+
+const runningLabels: Record<string, string> = {
+  find_tickets: "Searching tickets",
+  ticket_details: "Opening ticket",
+  read_ticket_comments: "Reading comments on",
+  search_knowledge: "Searching documents for",
+  draft_ticket_change: "Drafting a change to",
+}
+
+export type LiveCall = {
+  id: string
+  name: string
+  arguments: Record<string, unknown>
+  /** Set once the backend has run (or refused) the call. */
+  record?: ToolCallRecord
+}
+
+/** Lookups as they happen, while the answer is still being written. */
+export function LiveToolList({ calls }: { calls: LiveCall[] }) {
+  if (calls.length === 0) return null
+  return (
+    <ol className="space-y-1 text-[0.82rem]" aria-label="Lookups in progress">
+      {calls.map((call) => {
+        const detail = describeArguments(call.record?.arguments ?? call.arguments)
+        const record = call.record
+        const failed = record && record.status !== "ok"
+        return (
+          <li
+            key={call.id}
+            className="flex animate-in items-center gap-2 duration-300 fade-in slide-in-from-left-1 motion-reduce:animate-none"
+          >
+            {!record ? (
+              <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-primary" />
+            ) : failed ? (
+              <WrenchIcon className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+            ) : (
+              <CheckIcon className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            )}
+            <span className={record ? "text-muted-foreground" : "text-foreground/90"}>
+              {record ? record.summary : (runningLabels[call.name] ?? "Looking up")}
+            </span>
+            {detail && (
+              <span className="truncate font-mono text-xs text-muted-foreground">
+                “{detail}”
+              </span>
+            )}
+            {failed && (
+              <span className="text-xs text-amber-700 dark:text-amber-400">
+                {statusNotes[record.status as Exclude<ToolStatus, "ok">]}
+              </span>
+            )}
+          </li>
+        )
+      })}
+    </ol>
   )
 }

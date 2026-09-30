@@ -79,7 +79,7 @@ export function TicketDashboard() {
       <PageHeader
         icon={TicketIcon}
         title="Service tickets"
-        description="Read-only view of the tickets your role and sites allow."
+        description="The tickets your role and sites allow. Open one to request a change."
       />
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
