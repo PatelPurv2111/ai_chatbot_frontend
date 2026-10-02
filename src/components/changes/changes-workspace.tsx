@@ -15,7 +15,7 @@ import type { TicketChange } from "@/lib/api/types"
 function Empty({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-12 text-center">
-      <CheckCircle2Icon className="size-6 text-muted-foreground" />
+      <CheckCircle2Icon aria-hidden className="size-6 text-muted-foreground" />
       <p className="text-sm text-muted-foreground">{children}</p>
     </div>
   )
@@ -24,15 +24,17 @@ function Empty({ children }: { children: React.ReactNode }) {
 function ChangeGroup({
   items,
   empty,
+  label,
   onOpenTicket,
 }: {
   items: TicketChange[]
   empty: string
+  label: string
   onOpenTicket: (ticketId: string) => void
 }) {
   if (items.length === 0) return <Empty>{empty}</Empty>
   return (
-    <ul className="space-y-2">
+    <ul className="space-y-2" aria-label={label}>
       {items.map((change) => (
         <li key={change.id}>
           <ChangeCard change={change} showTicket onOpenTicket={onOpenTicket} />
@@ -81,8 +83,9 @@ export function ChangesWorkspace() {
             <TabsTrigger value="waiting">
               Waiting on you
               {waiting.length > 0 && (
-                <span className="ml-1.5 rounded-full bg-amber-500/20 px-1.5 text-xs text-amber-700 tabular-nums dark:text-amber-400">
+                <span className="ml-1.5 rounded-full bg-amber-500/20 px-1.5 text-xs text-amber-800 tabular-nums dark:text-amber-300">
                   {waiting.length}
+                  <span className="sr-only"> waiting</span>
                 </span>
               )}
             </TabsTrigger>
@@ -91,6 +94,7 @@ export function ChangesWorkspace() {
               {open.length > 0 && (
                 <span className="ml-1.5 rounded-full bg-muted px-1.5 text-xs tabular-nums">
                   {open.length}
+                  <span className="sr-only"> open</span>
                 </span>
               )}
             </TabsTrigger>
@@ -99,6 +103,7 @@ export function ChangesWorkspace() {
           <TabsContent value="waiting" className="mt-4">
             <ChangeGroup
               items={waiting}
+              label="Changes waiting for your approval"
               empty="Nothing is waiting for your approval."
               onOpenTicket={setOpenTicket}
             />
@@ -106,6 +111,7 @@ export function ChangesWorkspace() {
           <TabsContent value="open" className="mt-4">
             <ChangeGroup
               items={open}
+              label="Your open change requests"
               empty="You have no changes waiting to be confirmed or approved."
               onOpenTicket={setOpenTicket}
             />
@@ -113,6 +119,7 @@ export function ChangesWorkspace() {
           <TabsContent value="all" className="mt-4">
             <ChangeGroup
               items={mine}
+              label="Every change you raised"
               empty="You have not requested any ticket changes yet."
               onOpenTicket={setOpenTicket}
             />

@@ -167,15 +167,29 @@ describe("WorkingIndicator", () => {
     const started = Date.now()
     render(<WorkingIndicator startedAt={started} />)
 
-    expect(screen.getByRole("status")).toHaveTextContent(WORKING_PHRASES[0])
+    expect(screen.getByText(WORKING_PHRASES[0])).toBeInTheDocument()
     expect(screen.getByText("0:00")).toBeInTheDocument()
 
     act(() => vi.advanceTimersByTime(3000))
-    expect(screen.getByRole("status")).not.toHaveTextContent(WORKING_PHRASES[0])
+    expect(screen.queryByText(WORKING_PHRASES[0])).not.toBeInTheDocument()
     expect(screen.getByText("0:03")).toBeInTheDocument()
 
     act(() => vi.advanceTimersByTime(25_000))
     expect(screen.getByText(/runs on a local model/i)).toBeInTheDocument()
+    vi.useRealTimers()
+  })
+
+  it("announces one steady line instead of every tick", () => {
+    vi.useFakeTimers()
+    render(<WorkingIndicator startedAt={Date.now()} />)
+
+    const announced = screen.getByRole("status").textContent
+    act(() => vi.advanceTimersByTime(6000))
+
+    // The phrase and the timer are hidden from assistive tech: announcing them
+    // every second or two would talk over the person continuously.
+    expect(announced).toMatch(/working on your answer/i)
+    expect(screen.getByRole("status").textContent).toBe(announced)
     vi.useRealTimers()
   })
 })
@@ -202,7 +216,7 @@ describe("AssistantWorkspace", () => {
       expect.any(Function),
       expect.any(AbortSignal),
     )
-    expect(screen.getByRole("status")).toHaveTextContent(WORKING_PHRASES[0])
+    expect(screen.getByText(WORKING_PHRASES[0])).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /stop/i })).toBeInTheDocument()
 
     emit({
@@ -224,7 +238,7 @@ describe("AssistantWorkspace", () => {
     emit({ type: "delta", text: " first [1]." })
     expect(screen.getByText(/check the uplink first/i)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /source 1/i })).toBeInTheDocument()
-    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+    expect(screen.queryByText(/working on your answer/i)).not.toBeInTheDocument()
 
     await act(async () => finish(reply))
 
@@ -268,7 +282,7 @@ describe("AssistantWorkspace", () => {
     await user.click(screen.getByRole("button", { name: /stop/i }))
 
     expect(input).toHaveValue("Which tickets are open?")
-    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+    expect(screen.queryByText(/working on your answer/i)).not.toBeInTheDocument()
   })
 })
 

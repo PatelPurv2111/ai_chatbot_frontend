@@ -154,6 +154,26 @@ function Caret() {
   )
 }
 
+/**
+ * Says "answer ready" once, when a turn finishes. The streamed text itself is not
+ * a live region: announcing each token would talk over the reader for a minute.
+ */
+function AnswerReady({
+  messages,
+  pending,
+}: {
+  messages: ChatMessage[]
+  pending: PendingTurn | null
+}) {
+  const last = messages[messages.length - 1]
+  const ready = !pending && last?.role === "assistant"
+  return (
+    <p role="status" aria-live="polite" className="sr-only">
+      {ready ? "Answer ready." : ""}
+    </p>
+  )
+}
+
 function StreamingAnswer({
   pending,
   onOpenTicket,
@@ -164,7 +184,7 @@ function StreamingAnswer({
   const citations = new Map(pending.citations.map((c) => [c.source, c]))
   const tickets = new Set(pending.calls.flatMap((call) => call.record?.ticket_ids ?? []))
   return (
-    <div className="space-y-3" aria-live="polite" aria-busy>
+    <div className="space-y-3" aria-busy>
       {!pending.text && <WorkingIndicator startedAt={pending.startedAt} />}
       <LiveToolList calls={pending.calls} />
       {pending.text && (
@@ -197,51 +217,54 @@ export function MessageThread({
   onRate: RateAnswer
 }) {
   return (
-    <ol className="space-y-8" aria-label="Conversation">
-      {messages.map((message) => (
-        <li key={message.id}>
-          {message.role === "user" ? (
-            <Question
-              content={message.content}
-              at={message.created_at}
-              initial={initial}
-            />
-          ) : (
-            <Answer message={message} onOpenTicket={onOpenTicket} onRate={onRate} />
-          )}
-        </li>
-      ))}
-      {pending && (
-        <>
-          <li>
-            <Question
-              content={pending.question}
-              at={pending.startedAt}
-              initial={initial}
-            />
+    <>
+      <AnswerReady messages={messages} pending={pending} />
+      <ol className="space-y-8" aria-label="Conversation">
+        {messages.map((message) => (
+          <li key={message.id}>
+            {message.role === "user" ? (
+              <Question
+                content={message.content}
+                at={message.created_at}
+                initial={initial}
+              />
+            ) : (
+              <Answer message={message} onOpenTicket={onOpenTicket} onRate={onRate} />
+            )}
           </li>
-          <li className="flex gap-3">
-            <AssistantMark working={!pending.error} />
-            <div className="min-w-0 flex-1 pt-0.5">
-              {pending.error ? (
-                <div
-                  role="alert"
-                  className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-destructive/25 bg-destructive/5 px-3 py-2.5 text-sm"
-                >
-                  <AlertCircleIcon className="size-4 shrink-0 text-destructive" />
-                  <span className="flex-1 text-destructive">{pending.error}</span>
-                  <Button size="sm" variant="outline" onClick={onRetry}>
-                    <RotateCcwIcon data-icon="inline-start" />
-                    Try again
-                  </Button>
-                </div>
-              ) : (
-                <StreamingAnswer pending={pending} onOpenTicket={onOpenTicket} />
-              )}
-            </div>
-          </li>
-        </>
-      )}
-    </ol>
+        ))}
+        {pending && (
+          <>
+            <li>
+              <Question
+                content={pending.question}
+                at={pending.startedAt}
+                initial={initial}
+              />
+            </li>
+            <li className="flex gap-3">
+              <AssistantMark working={!pending.error} />
+              <div className="min-w-0 flex-1 pt-0.5">
+                {pending.error ? (
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-destructive/25 bg-destructive/5 px-3 py-2.5 text-sm"
+                  >
+                    <AlertCircleIcon className="size-4 shrink-0 text-destructive" />
+                    <span className="flex-1 text-destructive">{pending.error}</span>
+                    <Button size="sm" variant="outline" onClick={onRetry}>
+                      <RotateCcwIcon data-icon="inline-start" />
+                      Try again
+                    </Button>
+                  </div>
+                ) : (
+                  <StreamingAnswer pending={pending} onOpenTicket={onOpenTicket} />
+                )}
+              </div>
+            </li>
+          </>
+        )}
+      </ol>
+    </>
   )
 }

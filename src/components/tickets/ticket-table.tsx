@@ -19,7 +19,11 @@ const columns = ["Ticket", "Subject", "Status", "Priority", "Site", "Updated"]
 
 export function TicketTableSkeleton({ rows = 5 }: { rows?: number }) {
   return (
-    <Table className="[&_td]:py-2.5 [&_td:first-child]:pl-4">
+    <Table
+      aria-label="Tickets, loading"
+      aria-busy
+      className="[&_td]:py-2.5 [&_td:first-child]:pl-4"
+    >
       <TableHeader className="bg-muted/50 [&_th]:h-9 [&_th]:text-xs [&_th]:font-medium [&_th]:tracking-wide [&_th]:text-muted-foreground [&_th]:uppercase">
         <TableRow>
           {columns.map((column) => (
@@ -52,7 +56,7 @@ export const TicketTable = memo(function TicketTable({
   onSelect: (ticketId: string) => void
 }) {
   return (
-    <Table className="[&_td]:py-2.5 [&_td:first-child]:pl-4">
+    <Table aria-label="Tickets" className="[&_td]:py-2.5 [&_td:first-child]:pl-4">
       <TableHeader className="bg-muted/50 [&_th]:h-9 [&_th]:text-xs [&_th]:font-medium [&_th]:tracking-wide [&_th]:text-muted-foreground [&_th]:uppercase">
         <TableRow>
           {columns.map((column) => (
@@ -75,7 +79,9 @@ export const TicketTable = memo(function TicketTable({
             <TableCell className="max-w-80 truncate">
               {/* The button makes each row reachable and openable by keyboard. */}
               <button
-                className="truncate text-left font-medium outline-none hover:underline focus-visible:underline"
+                // A visible ring, not just an underline: an underline alone is easy
+                // to lose against the row it sits in.
+                className="truncate rounded-sm text-left font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-none"
                 type="button"
                 onClick={(event) => {
                   event.stopPropagation()

@@ -45,6 +45,8 @@ export function ConfirmDialog({
 }) {
   const [text, setText] = useState("")
   const missing = note?.required === true && text.trim().length < 3
+  // A disabled button with no explanation is a dead end for a screen-reader user.
+  const blockedHint = missing ? "Write a reason first, at least 3 characters." : ""
 
   return (
     <AlertDialog
@@ -67,13 +69,24 @@ export function ConfirmDialog({
               rows={3}
               maxLength={500}
               placeholder={note.placeholder}
+              aria-required={note.required}
+              aria-describedby={blockedHint ? "change-note-hint" : undefined}
               value={text}
               onChange={(event) => setText(event.target.value)}
             />
+            {blockedHint && (
+              <p id="change-note-hint" className="text-xs text-muted-foreground">
+                {blockedHint}
+              </p>
+            )}
           </div>
         )}
         {error && (
-          <p role="alert" className="text-left text-sm text-destructive">
+          <p
+            id="change-dialog-error"
+            role="alert"
+            className="text-left text-sm text-destructive"
+          >
             {error}
           </p>
         )}
@@ -82,6 +95,11 @@ export function ConfirmDialog({
           <AlertDialogAction
             variant={destructive ? "destructive" : "default"}
             disabled={busy || missing}
+            aria-describedby={
+              [blockedHint && "change-note-hint", error && "change-dialog-error"]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
             // Kept open on failure so the reason stays on screen.
             onClick={(event) => {
               event.preventDefault()

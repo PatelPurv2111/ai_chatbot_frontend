@@ -72,7 +72,10 @@ export function WorkingIndicator({ startedAt }: { startedAt: number }) {
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center gap-2.5 text-sm" role="status" aria-live="polite">
+      <p role="status" className="sr-only">
+        Working on your answer. This can take a minute or two.
+      </p>
+      <div className="flex items-center gap-2.5 text-sm" aria-hidden>
         <SignalBars />
         <span
           key={phrase}

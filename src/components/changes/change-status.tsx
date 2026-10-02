@@ -69,11 +69,13 @@ export function ChangeStatusBadge({ status }: { status: ChangeStatus }) {
   return (
     <Badge variant="outline" className={cn("gap-1", look.className)}>
       <look.icon
+        aria-hidden
         className={cn(
           "size-3",
           status === "applying" && "animate-spin motion-reduce:animate-none",
         )}
       />
+      <span className="sr-only">Status: </span>
       {look.label}
     </Badge>
   )

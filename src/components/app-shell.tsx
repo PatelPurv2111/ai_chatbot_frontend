@@ -134,14 +134,14 @@ function ApprovalBadge() {
             className="hidden sm:inline-flex"
             aria-label={
               count > 0
-                ? `${count} changes waiting for your approval`
-                : "Ticket changes need approval"
+                ? `Changes: ${count} waiting for your approval`
+                : "Changes: nothing waiting for your approval"
             }
           />
         }
       >
         <Badge variant="outline" className="gap-1">
-          <ShieldCheckIcon data-icon="inline-start" />
+          <ShieldCheckIcon aria-hidden data-icon="inline-start" />
           {count > 0 ? `${count} to approve` : "Approvals on"}
         </Badge>
       </TooltipTrigger>
@@ -150,6 +150,21 @@ function ApprovalBadge() {
         person&apos;s approval.
       </TooltipContent>
     </Tooltip>
+  )
+}
+
+/**
+ * The first stop for a keyboard user: jumps past the sidebar and header straight
+ * to the page. Hidden until focused, so it costs the visual design nothing.
+ */
+function SkipLink() {
+  return (
+    <a
+      href="#main-content"
+      className="sr-only rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground focus-visible:not-sr-only focus-visible:absolute focus-visible:top-2 focus-visible:left-2 focus-visible:z-50"
+    >
+      Skip to content
+    </a>
   )
 }
 
@@ -277,9 +292,13 @@ function Workspace({ children }: { children: ReactNode }) {
   return (
     <TooltipProvider>
       <SidebarProvider>
+        <SkipLink />
         <AppSidebar />
         <SidebarInset>
-          <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-card/80 px-4 backdrop-blur">
+          <header
+            aria-label="Workspace"
+            className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-card/80 px-4 backdrop-blur"
+          >
             <SidebarTrigger className="-ml-1" />
             <Separator
               orientation="vertical"
@@ -298,10 +317,13 @@ function Workspace({ children }: { children: ReactNode }) {
             </div>
           </header>
           <div
+            id="main-content"
+            // -1: the skip link can move focus here, but Tab never stops on it.
+            tabIndex={-1}
             className={
               fullBleedPaths.some((path) => pathname.startsWith(path))
-                ? "min-h-0 flex-1"
-                : "flex-1 p-4 md:p-8"
+                ? "min-h-0 flex-1 outline-none"
+                : "flex-1 p-4 outline-none md:p-8"
             }
           >
             {children}

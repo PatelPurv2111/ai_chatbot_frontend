@@ -52,11 +52,12 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
         maxLength={MAX_MESSAGE_LENGTH}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={onKeyDown}
+        aria-describedby="composer-hint"
         placeholder="Ask about a ticket, an alarm or a procedure"
         className="block field-sizing-content max-h-48 min-h-[3.25rem] w-full resize-none bg-transparent px-3.5 pt-3.5 pb-1 text-[0.94rem] leading-6 outline-none placeholder:text-muted-foreground/80"
       />
       <div className="flex items-center gap-3 px-2.5 pb-2.5">
-        <p className="hidden text-xs text-muted-foreground sm:block">
+        <p id="composer-hint" className="hidden text-xs text-muted-foreground sm:block">
           <kbd className="font-sans">Enter</kbd> to send ·{" "}
           <kbd className="font-sans">Shift + Enter</kbd> for a new line
         </p>
@@ -70,6 +71,7 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
             )}
           >
             {value.length}/{MAX_MESSAGE_LENGTH}
+            <span className="sr-only"> characters used</span>
           </p>
         )}
         <div className="ml-auto">

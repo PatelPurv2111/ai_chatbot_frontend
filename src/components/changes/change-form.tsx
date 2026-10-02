@@ -69,8 +69,13 @@ export function ChangeForm({
 
   if (!open) {
     return (
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-        <PlusIcon data-icon="inline-start" />
+      <Button
+        size="sm"
+        variant="outline"
+        aria-expanded={false}
+        onClick={() => setOpen(true)}
+      >
+        <PlusIcon aria-hidden data-icon="inline-start" />
         Request a change
       </Button>
     )
@@ -78,9 +83,18 @@ export function ChangeForm({
 
   const needsReason = option?.requires_approval === true
   const ready = value.trim().length > 0 && (!needsReason || reason.trim().length >= 5)
+  // Say why the button is unavailable rather than leaving a dead disabled control.
+  const blockedHint = ready
+    ? ""
+    : value.trim().length === 0
+      ? action === "add_comment"
+        ? "Write the comment first."
+        : "Choose the new value first."
+      : "Write a reason first, at least 5 characters."
 
   return (
     <form
+      aria-label={`Request a change to ${ticket.id}`}
       className="space-y-3 rounded-lg border bg-muted/30 p-3"
       onSubmit={(event) => {
         event.preventDefault()
@@ -118,6 +132,7 @@ export function ChangeForm({
             id="change-value"
             rows={3}
             maxLength={2000}
+            required
             placeholder="What you want recorded on the ticket"
             value={value}
             onChange={(event) => setValue(event.target.value)}
@@ -154,10 +169,15 @@ export function ChangeForm({
             id="change-reason"
             rows={2}
             maxLength={500}
+            required
+            aria-describedby="change-reason-hint"
             placeholder="Why this change is needed. The approver reads this."
             value={reason}
             onChange={(event) => setReason(event.target.value)}
           />
+          <p id="change-reason-hint" className="text-xs text-muted-foreground">
+            At least 5 characters. The approver reads this.
+          </p>
         </div>
       )}
 
@@ -168,13 +188,28 @@ export function ChangeForm({
       </p>
 
       {draft.isError && (
-        <p role="alert" className="text-sm text-destructive">
+        <p id="change-draft-error" role="alert" className="text-sm text-destructive">
           {draft.error.message}
         </p>
       )}
 
+      {blockedHint && (
+        <p id="change-blocked-hint" className="sr-only">
+          {blockedHint}
+        </p>
+      )}
+
       <div className="flex gap-2">
-        <Button size="sm" type="submit" disabled={!ready || draft.isPending}>
+        <Button
+          size="sm"
+          type="submit"
+          disabled={!ready || draft.isPending}
+          aria-describedby={
+            [blockedHint && "change-blocked-hint", draft.isError && "change-draft-error"]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
+        >
           {draft.isPending ? "Saving…" : "Save as draft"}
         </Button>
         <Button

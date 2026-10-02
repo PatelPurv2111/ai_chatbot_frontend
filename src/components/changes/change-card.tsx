@@ -87,6 +87,19 @@ function dialogFor(step: Step, change: TicketChange) {
   }
 }
 
+/** What a screen reader hears once the action has gone through. */
+const outcomeSpoken: Record<Step, (change: TicketChange) => string> = {
+  confirm: (c) =>
+    c.requires_approval
+      ? `Change to ${c.ticket_id} sent for approval.`
+      : `Change applied to ${c.ticket_id}.`,
+  approve: (c) => `Change approved and applied to ${c.ticket_id}.`,
+  reject: (c) => `Change to ${c.ticket_id} rejected.`,
+  cancel: (c) => `Change to ${c.ticket_id} withdrawn.`,
+  retry: (c) => `Change to ${c.ticket_id} tried again.`,
+  revert: (c) => `Undo drafted for ${c.ticket_id}. It still needs confirming.`,
+}
+
 function run(step: Step, changeId: string, note: string) {
   switch (step) {
     case "confirm":
@@ -124,12 +137,14 @@ export function ChangeCard({
 }) {
   const queryClient = useQueryClient()
   const [step, setStep] = useState<Step | null>(null)
+  const [spoken, setSpoken] = useState("")
 
   const mutation = useMutation({
     mutationFn: ({ step, note }: { step: Step; note: string }) =>
       run(step, change.id, note),
-    onSuccess: () => {
+    onSuccess: (updated, { step }) => {
       setStep(null)
+      setSpoken(outcomeSpoken[step](updated))
       // The ticket itself may have just changed, so refresh what is on screen.
       queryClient.invalidateQueries({ queryKey: ["changes"] })
       queryClient.invalidateQueries({ queryKey: ["ticket-changes", change.ticket_id] })
@@ -145,6 +160,7 @@ export function ChangeCard({
 
   return (
     <article
+      aria-label={`${actionLabels[change.action]} on ${change.ticket_id}`}
       className={
         waitingOnMe
           ? "space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/[0.04] p-3"
@@ -277,6 +293,11 @@ export function ChangeCard({
           )}
         </div>
       )}
+
+      {/* Announces the outcome; the badge alone is a silent change. */}
+      <p role="status" aria-live="polite" className="sr-only">
+        {spoken}
+      </p>
 
       {dialog && step && (
         <ConfirmDialog
