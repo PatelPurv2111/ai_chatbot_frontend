@@ -75,7 +75,8 @@ export function AssistantWorkspace() {
   const auth = useSession()
   const name = auth.status === "signed-in" ? displayName(auth.user) : undefined
 
-  const [draft, setDraft] = useState("")
+  // Handed over from Get help (?ask=): filled in, not sent, so it can be edited.
+  const [draft, setDraft] = useState(() => searchParams.get("ask") ?? "")
   const [pending, setPending] = useState<PendingTurn | null>(null)
   const [openTicket, setOpenTicket] = useState<string | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)

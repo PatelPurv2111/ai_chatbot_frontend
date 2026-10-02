@@ -19,7 +19,7 @@ const confidenceLabels = {
 const confidenceBars = { high: 3, medium: 2, low: 1 }
 
 /** Three bars, like signal strength: how close the two tickets are. */
-function ConfidenceMeter({ level }: { level: SimilarIncident["confidence"] }) {
+export function ConfidenceMeter({ level }: { level: SimilarIncident["confidence"] }) {
   const filled = confidenceBars[level]
   return (
     <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">

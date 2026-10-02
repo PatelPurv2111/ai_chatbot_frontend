@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   BookOpenIcon,
+  LifeBuoyIcon,
   LogOutIcon,
   MessageSquareIcon,
   PencilLineIcon,
@@ -50,6 +51,7 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 
 const workspaceLinks = [
   { href: "/", label: "Tickets", icon: TicketIcon },
+  { href: "/help", label: "Get help", icon: LifeBuoyIcon },
   { href: "/changes", label: "Changes", icon: PencilLineIcon },
   { href: "/knowledge", label: "Knowledge", icon: BookOpenIcon },
   { href: "/assistant", label: "Assistant", icon: MessageSquareIcon },

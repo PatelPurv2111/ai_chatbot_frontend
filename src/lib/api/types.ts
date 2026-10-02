@@ -210,6 +210,21 @@ export type SimilarIncidentList = {
   indexed: boolean
 }
 
+/** Past tickets and articles matching a problem as it is being described. */
+export type SuggestionResponse = {
+  text: string
+  /** Words to highlight in article snippets. */
+  terms: string[]
+  /** Resolved ones carry the fix; open ones mean it is already reported. */
+  tickets: SimilarIncident[]
+  /** Best passage per document. */
+  articles: KnowledgeSearchResult[]
+  /** False until the similar-incidents index has been built. */
+  indexed: boolean
+  /** Sources that failed; the rest are still returned. */
+  unavailable: ("tickets" | "articles")[]
+}
+
 // --- Controlled ticket changes (Phase 11) -------------------------------------------
 
 export type ChangeAction = "add_comment" | "set_status" | "set_priority"

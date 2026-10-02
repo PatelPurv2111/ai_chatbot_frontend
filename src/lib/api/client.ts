@@ -14,6 +14,7 @@ import type {
   KnowledgeSearchResponse,
   SendMessageResponse,
   SimilarIncidentList,
+  SuggestionResponse,
   Ticket,
   TicketChange,
   TicketChangeList,
@@ -173,6 +174,9 @@ export const apiClient = {
       { method: "PUT", body: JSON.stringify({ useful }) },
     )
   },
+  /** Past tickets and articles for a problem still being described. */
+  getSuggestions: (text: string, signal?: AbortSignal) =>
+    postJson<SuggestionResponse>(`${apiBaseUrl}/suggestions`, { text }, signal),
   getChangePolicy: (signal?: AbortSignal) =>
     getJson<ChangePolicy>(`${apiBaseUrl}/changes/policy`, signal),
   getChanges: (openOnly: boolean, signal?: AbortSignal) =>
