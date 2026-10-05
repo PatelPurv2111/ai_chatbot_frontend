@@ -1,19 +1,22 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
-import { AlertCircleIcon, PencilLineIcon } from "lucide-react"
+import { AlertCircleIcon, EyeIcon, PencilLineIcon } from "lucide-react"
 
 import { ChangeCard } from "@/components/changes/change-card"
 import { ChangeForm } from "@/components/changes/change-form"
 import { Skeleton } from "@/components/ui/skeleton"
 import { apiClient } from "@/lib/api/client"
 import type { Ticket } from "@/lib/api/types"
+import { accessLabels } from "@/lib/roles"
 
 /** The change section of the ticket sheet: what is open, what happened, and a form. */
 export function TicketChanges({ ticket }: { ticket: Ticket }) {
   const policy = useQuery({
-    queryKey: ["change-policy"],
-    queryFn: ({ signal }) => apiClient.getChangePolicy(signal),
+    // Per category: a NOC lead may manage a Network ticket but only read a
+    // Security one. The backend enforces it; this only shapes the form.
+    queryKey: ["change-policy", ticket.category],
+    queryFn: ({ signal }) => apiClient.getChangePolicy(ticket.category, signal),
     staleTime: 10 * 60_000,
   })
   const changes = useQuery({
@@ -59,6 +62,19 @@ export function TicketChanges({ ticket }: { ticket: Ticket }) {
             </li>
           ))}
         </ul>
+      )}
+
+      {policy.data?.enabled && policy.data.access === "read" && (
+        <p className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+          <EyeIcon aria-hidden className="mt-px size-3.5 shrink-0" />
+          <span>
+            <span className="font-medium text-foreground">
+              {accessLabels.read} for your role.
+            </span>{" "}
+            You can follow {ticket.category} tickets, but changes are made by the team
+            that owns them.
+          </span>
+        </p>
       )}
 
       {policy.data && (

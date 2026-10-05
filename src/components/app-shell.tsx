@@ -10,6 +10,7 @@ import {
   SettingsIcon,
   ShieldCheckIcon,
   TicketIcon,
+  UsersIcon,
 } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
@@ -20,7 +21,7 @@ import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { apiClient } from "@/lib/api/client"
 import { displayName, signOut, useSession } from "@/lib/auth/session"
-import { roleLabel } from "@/lib/roles"
+import { hasPermission, MANAGE_USERS, roleLabel } from "@/lib/roles"
 
 import { PlatformStatus } from "@/components/platform-status"
 import { Badge } from "@/components/ui/badge"
@@ -41,6 +42,7 @@ import {
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
@@ -58,6 +60,10 @@ const workspaceLinks = [
 ]
 
 const accountLinks = [{ href: "/settings", label: "Settings", icon: SettingsIcon }]
+
+// Shown to roles that may create accounts (director, project head, team leads);
+// the backend enforces it regardless.
+const adminLinks = [{ href: "/users", label: "Users", icon: UsersIcon }]
 
 // Pages that manage their own full-height layout (no page padding).
 const fullBleedPaths = ["/assistant"]
@@ -78,7 +84,10 @@ function UserCard() {
   const name = me.data?.username ?? displayName(session.user)
   const role = me.data?.roles.map(roleLabel).join(", ")
 
-  function onSignOut() {
+  async function onSignOut() {
+    // Ends the session on the server too, so the token is useless if copied.
+    // Leaving matters more than the reply: sign out locally whatever happens.
+    await apiClient.logout().catch(() => {})
     signOut()
     queryClient.clear()
     router.replace("/login")
@@ -91,9 +100,7 @@ function UserCard() {
       </div>
       <div className="min-w-0 flex-1 leading-tight group-data-[collapsible=icon]:hidden">
         <p className="truncate text-sm font-medium">{name}</p>
-        <p className="truncate text-xs text-muted-foreground">
-          {role ?? "Development identity"}
-        </p>
+        <p className="truncate text-xs text-muted-foreground">{role ?? "Signed in"}</p>
       </div>
       <Tooltip>
         <TooltipTrigger
@@ -196,8 +203,57 @@ function RequireSession({ children }: { children: ReactNode }) {
   return children
 }
 
-function AppSidebar() {
+function NavGroup({
+  label,
+  links,
+  badges = {},
+}: {
+  label: string
+  links: { href: string; label: string; icon: typeof TicketIcon }[]
+  /** A count shown next to a link, keyed by its href. */
+  badges?: Record<string, number>
+}) {
   const pathname = usePathname()
+  return (
+    <SidebarGroup>
+      <SidebarGroupLabel>{label}</SidebarGroupLabel>
+      <SidebarGroupContent>
+        <SidebarMenu>
+          {links.map((link) => (
+            <SidebarMenuItem key={link.href}>
+              <SidebarMenuButton
+                isActive={
+                  link.href === "/" ? pathname === "/" : pathname.startsWith(link.href)
+                }
+                tooltip={link.label}
+                render={<Link href={link.href} />}
+              >
+                <link.icon />
+                <span>{link.label}</span>
+              </SidebarMenuButton>
+              {badges[link.href] ? (
+                <SidebarMenuBadge
+                  className="bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                  aria-label={`${badges[link.href]} waiting`}
+                >
+                  {badges[link.href]}
+                </SidebarMenuBadge>
+              ) : null}
+            </SidebarMenuItem>
+          ))}
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  )
+}
+
+function AppSidebar() {
+  const me = useQuery({
+    queryKey: ["me"],
+    queryFn: ({ signal }) => apiClient.getMe(signal),
+    staleTime: 5 * 60_000,
+  })
+  const admin = hasPermission(me.data, MANAGE_USERS)
 
   return (
     <Sidebar collapsible="icon">
@@ -217,52 +273,11 @@ function AppSidebar() {
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>Workspace</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {workspaceLinks.map((link) => (
-                <SidebarMenuItem key={link.href}>
-                  <SidebarMenuButton
-                    isActive={
-                      link.href === "/"
-                        ? pathname === "/"
-                        : pathname.startsWith(link.href)
-                    }
-                    tooltip={link.label}
-                    render={<Link href={link.href} />}
-                  >
-                    <link.icon />
-                    <span>{link.label}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-        <SidebarGroup>
-          <SidebarGroupLabel>Account</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {accountLinks.map((link) => (
-                <SidebarMenuItem key={link.href}>
-                  <SidebarMenuButton
-                    isActive={
-                      link.href === "/"
-                        ? pathname === "/"
-                        : pathname.startsWith(link.href)
-                    }
-                    tooltip={link.label}
-                    render={<Link href={link.href} />}
-                  >
-                    <link.icon />
-                    <span>{link.label}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        <NavGroup label="Workspace" links={workspaceLinks} />
+        <NavGroup
+          label="Account"
+          links={admin ? [...adminLinks, ...accountLinks] : accountLinks}
+        />
       </SidebarContent>
       <SidebarFooter>
         <UserCard />
@@ -287,7 +302,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 function Workspace({ children }: { children: ReactNode }) {
   const pathname = usePathname()
   const current =
-    [...workspaceLinks, ...accountLinks].find(
+    [...workspaceLinks, ...adminLinks, ...accountLinks].find(
       (link) => link.href !== "/" && pathname.startsWith(link.href),
     ) ?? workspaceLinks[0]
 

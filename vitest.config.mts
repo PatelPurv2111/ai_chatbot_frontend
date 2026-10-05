@@ -13,7 +13,6 @@ export default defineConfig({
     include: ["tests/unit/**/*.test.{ts,tsx}"],
     env: {
       NEXT_PUBLIC_API_BASE_URL: "http://api.test/api/v1",
-      NEXT_PUBLIC_DEV_USER: "nikunj",
     },
   },
 })

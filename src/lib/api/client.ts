@@ -1,4 +1,8 @@
 import type {
+  Account,
+  AccountCreate,
+  AccountList,
+  AccountUpdate,
   ChangeDraft,
   ChangePolicy,
   ChatSessionDetail,
@@ -10,6 +14,8 @@ import type {
   HealthStatus,
   Me,
   Readiness,
+  RoleCatalog,
+  SignedIn,
   KnowledgeDocumentList,
   KnowledgeSearchResponse,
   SendMessageResponse,
@@ -22,7 +28,7 @@ import type {
   TicketList,
   TicketQuery,
 } from "@/lib/api/types"
-import { currentUser, signOut } from "@/lib/auth/session"
+import { currentToken, signOut } from "@/lib/auth/session"
 
 const apiBaseUrl = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1"
@@ -56,14 +62,13 @@ async function request(
 ): Promise<Response> {
   const headers: Record<string, string> = { Accept: "application/json", ...extraHeaders }
   if (init.body) headers["Content-Type"] = "application/json"
-  // Development only: the backend accepts this header just when APP_ENV=development.
-  // Replaced by the OIDC bearer token once company login is connected (Phase 4).
-  const developmentUser = currentUser()
-  if (developmentUser) headers["X-Development-User"] = developmentUser
+  const token = currentToken()
+  if (token) headers.Authorization = `Bearer ${token}`
 
   const response = await fetch(url, { ...init, headers })
-  // The identity is unknown or expired: back to the login page.
-  if (response.status === 401 && developmentUser) signOut()
+  // The session ended (expired, signed out elsewhere, account disabled): back to
+  // the login page. A 401 from the login form itself carries no token.
+  if (response.status === 401 && token) signOut()
   if (!response.ok) {
     throw new ApiError(await errorMessage(response), response.status)
   }
@@ -93,6 +98,13 @@ export function ticketsUrl({ query, status, priority, page, pageSize }: TicketQu
   const search = params.toString()
   return `${apiBaseUrl}/tickets${search ? `?${search}` : ""}`
 }
+
+async function putJson<T>(url: string, body: unknown): Promise<T> {
+  const response = await request(url, { method: "PUT", body: JSON.stringify(body) })
+  return response.json() as Promise<T>
+}
+
+const userUrl = (userId: string) => `${apiBaseUrl}/users/${encodeURIComponent(userId)}`
 
 const ticketUrl = (ticketId: string) =>
   `${apiBaseUrl}/tickets/${encodeURIComponent(ticketId)}`
@@ -154,6 +166,30 @@ async function streamChat(
 }
 
 export const apiClient = {
+  /** Exchanges an email and password for a token. Does not store it. */
+  login: (email: string, password: string) =>
+    postJson<SignedIn>(`${apiBaseUrl}/auth/login`, { email, password }),
+  /** Ends every session of the signed-in user, on every device. */
+  logout: async () => {
+    await request(`${apiBaseUrl}/auth/logout`, { method: "POST" })
+  },
+  /** Returns a fresh token: the old one, and every other session, stop working. */
+  changePassword: (currentPassword: string, newPassword: string) =>
+    postJson<SignedIn>(`${apiBaseUrl}/auth/password`, {
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  getRoles: (signal?: AbortSignal) =>
+    getJson<RoleCatalog>(`${apiBaseUrl}/auth/roles`, signal),
+  getUsers: (signal?: AbortSignal) => getJson<AccountList>(`${apiBaseUrl}/users`, signal),
+  createUser: (account: AccountCreate) =>
+    postJson<Account>(`${apiBaseUrl}/users`, account),
+  updateUser: (userId: string, account: AccountUpdate) =>
+    putJson<Account>(userUrl(userId), account),
+  resetUserPassword: (userId: string, password: string) =>
+    postJson<Account>(`${userUrl(userId)}/password`, { password }),
+  unlockUser: (userId: string) => postJson<Account>(`${userUrl(userId)}/unlock`, {}),
+  /** Development only (404 otherwise): seeded accounts to sign in as. */
   getDevelopmentIdentities: (signal?: AbortSignal) =>
     getJson<DevelopmentIdentityList>(`${apiBaseUrl}/auth/development-identities`, signal),
   getLiveHealth: (signal?: AbortSignal) =>
@@ -177,8 +213,12 @@ export const apiClient = {
   /** Past tickets and articles for a problem still being described. */
   getSuggestions: (text: string, signal?: AbortSignal) =>
     postJson<SuggestionResponse>(`${apiBaseUrl}/suggestions`, { text }, signal),
-  getChangePolicy: (signal?: AbortSignal) =>
-    getJson<ChangePolicy>(`${apiBaseUrl}/changes/policy`, signal),
+  /** With a category: what this user may do on tickets of that category. */
+  getChangePolicy: (category?: string, signal?: AbortSignal) =>
+    getJson<ChangePolicy>(
+      `${apiBaseUrl}/changes/policy${category ? `?${new URLSearchParams({ category })}` : ""}`,
+      signal,
+    ),
   getChanges: (openOnly: boolean, signal?: AbortSignal) =>
     getJson<TicketChangeList>(
       `${apiBaseUrl}/changes${openOnly ? "?open_only=true" : ""}`,

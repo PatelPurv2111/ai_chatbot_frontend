@@ -165,16 +165,93 @@ export type ChatStreamEvent =
   | { type: "done"; response: SendMessageResponse }
   | { type: "error"; detail: string }
 
+/** What a role may do with tickets of one category; each level includes the ones below. */
+export type TicketAccess = "none" | "read" | "comment" | "work" | "manage"
+
 export type Me = {
   subject: string
   username: string | null
+  /** Set for accounts; development identities have none. */
+  email: string | null
   roles: string[]
   customer_ids: string[]
   site_ids: string[]
   /** Knowledge classifications this user can read. */
   classifications: string[]
-  auth_mode: "oidc" | "development"
+  /** Ticket category → access, e.g. { Network: "manage", Security: "read" }. */
+  ticket_access: Record<string, TicketAccess>
+  /** Account-wide permissions, e.g. "users.manage". */
+  permissions: string[]
+  auth_mode: "password" | "development"
 }
+
+export type SignedIn = {
+  access_token: string
+  token_type: "bearer"
+  expires_at: string
+  user: Me
+}
+
+export type RoleDefinition = {
+  key: string
+  label: string
+  description: string
+  /** Ticket category → access level. */
+  tickets: Record<string, TicketAccess>
+  /** Access to tickets of any category not listed. */
+  other_tickets: TicketAccess
+  permissions: string[]
+  /** Roles it may create accounts for. */
+  can_create: string[]
+}
+
+export type RoleCatalog = {
+  categories: string[]
+  levels: { key: TicketAccess; label: string; description: string }[]
+  roles: RoleDefinition[]
+}
+
+export type Account = {
+  id: string
+  email: string
+  display_name: string
+  role: string
+  customer_ids: string[]
+  site_ids: string[]
+  is_active: boolean
+  /** Set while the account is locked after too many wrong passwords. */
+  locked_until: string | null
+  last_login_at: string | null
+  created_at: string
+  updated_at: string
+  /** The signed-in administrator's own account. */
+  is_me: boolean
+}
+
+export type AccountList = {
+  /** Only the accounts the signed-in manager may manage. */
+  items: Account[]
+  /** Customers and sites to suggest in the form. */
+  known_customer_ids: string[]
+  known_site_ids: string[]
+  /** Roles this manager may give out. */
+  assignable_roles: string[]
+  /** The customers and sites they may give out; `null` means any. */
+  allowed_customer_ids: string[] | null
+  allowed_site_ids: string[] | null
+  password_min_length: number
+}
+
+export type AccountFields = {
+  email: string
+  display_name: string
+  role: string
+  customer_ids: string[]
+  site_ids: string[]
+}
+
+export type AccountCreate = AccountFields & { password: string }
+export type AccountUpdate = AccountFields & { is_active: boolean }
 
 export type Readiness = {
   status: "ready" | "not_ready"
@@ -182,8 +259,9 @@ export type Readiness = {
 }
 
 export type DevelopmentIdentity = {
-  /** Sent as X-Development-User. */
   key: string
+  /** Sign-in email of the seeded account (python -m app.auth seed-dev). */
+  email: string
   username: string | null
   roles: string[]
   customer_ids: string[]
@@ -304,6 +382,8 @@ export type ChangePolicy = {
   approval_hours: number
   actions: ChangeActionOption[]
   can_approve: boolean
+  /** Set when the policy was asked for one ticket category. */
+  access?: TicketAccess | null
 }
 
 export type ChangeDraft = {

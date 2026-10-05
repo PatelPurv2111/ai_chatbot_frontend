@@ -5,8 +5,14 @@ import { afterEach, beforeEach, vi } from "vitest"
 
 import { signIn, signOut } from "@/lib/auth/session"
 
-// Most tests run as a signed-in development user; auth tests sign out first.
-beforeEach(() => signIn("nikunj"))
+// Most tests run signed in; auth tests sign out first.
+beforeEach(() =>
+  signIn({
+    token: "test-token",
+    name: "Nikunj Mateida",
+    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+  }),
+)
 
 afterEach(() => {
   cleanup()

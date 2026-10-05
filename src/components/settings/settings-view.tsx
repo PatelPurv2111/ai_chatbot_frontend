@@ -12,7 +12,9 @@ import {
 import { useTheme } from "next-themes"
 import { type ReactNode, useSyncExternalStore } from "react"
 
+import { AccessBadge } from "@/components/access-badge"
 import { ClassificationBadge } from "@/components/knowledge/classification-badge"
+import { ChangePassword } from "@/components/settings/change-password"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { apiClient } from "@/lib/api/client"
@@ -104,14 +106,21 @@ function Profile() {
             </Badge>
           </span>
         ) : (
-          "Company sign-in"
+          (user.email ?? "Email and password")
         )}
-      </Row>
-      <Row label="User ID">
-        <span className="font-mono text-xs break-all">{user.subject}</span>
       </Row>
       <Row label="Roles">
         <Chips items={user.roles.map((role) => roleLabel(role))} />
+      </Row>
+      <Row label="Tickets">
+        <ul className="space-y-1.5">
+          {Object.entries(user.ticket_access).map(([category, level]) => (
+            <li key={category} className="flex items-center gap-2">
+              <span className="w-20 shrink-0">{category}</span>
+              <AccessBadge level={level} />
+            </li>
+          ))}
+        </ul>
       </Row>
       <Row label="Customers">
         <Chips items={user.customer_ids} mono />
@@ -129,12 +138,29 @@ function Profile() {
           {!restricted && (
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <LockIcon className="size-3" />
-              Restricted documents need a lead, SOC, IT/OT or director role.
+              Restricted documents need a lead, SOC, IT/OT, project head or director role.
             </p>
           )}
         </div>
       </Row>
     </dl>
+  )
+}
+
+/** Only accounts have a password; development identities do not. */
+function PasswordSection() {
+  const me = useQuery({
+    queryKey: ["me"],
+    queryFn: ({ signal }) => apiClient.getMe(signal),
+  })
+  if (me.data?.auth_mode !== "password") return null
+  return (
+    <Section
+      title="Password"
+      description="Changing it signs you out on every other device."
+    >
+      <ChangePassword />
+    </Section>
   )
 }
 
@@ -281,6 +307,7 @@ export function SettingsView() {
       >
         <Profile />
       </Section>
+      <PasswordSection />
       <Section
         title="Assistant"
         description="The model and the tools it can use on your behalf."

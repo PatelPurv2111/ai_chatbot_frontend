@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { AlertCircleIcon, ArrowLeftIcon, MessageSquareIcon } from "lucide-react"
 import { type ReactNode, useState } from "react"
 
+import { AccessBadge } from "@/components/access-badge"
 import { TicketChanges } from "@/components/changes/ticket-changes"
 import { SimilarIncidents } from "@/components/tickets/similar-incidents"
 import { PriorityBadge, StatusBadge } from "@/components/tickets/ticket-badges"
@@ -30,6 +31,17 @@ function ErrorNote({ children }: { children: ReactNode }) {
       <span>{children}</span>
     </div>
   )
+}
+
+/** Your access to tickets of this category, from /me; nothing while it loads. */
+function CategoryAccess({ category }: { category: string }) {
+  const me = useQuery({
+    queryKey: ["me"],
+    queryFn: ({ signal }) => apiClient.getMe(signal),
+    staleTime: 5 * 60_000,
+  })
+  const level = me.data?.ticket_access[category]
+  return level ? <AccessBadge level={level} /> : null
 }
 
 function Field({ label, value }: { label: string; value: ReactNode }) {
@@ -142,7 +154,15 @@ function TicketDetail({
       <div className="flex-1 space-y-6 overflow-y-auto px-4 pb-6">
         <p className="text-sm leading-relaxed">{data.summary}</p>
         <dl className="grid grid-cols-2 gap-4">
-          <Field label="Category" value={data.category} />
+          <Field
+            label="Category"
+            value={
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                {data.category}
+                <CategoryAccess category={data.category} />
+              </span>
+            }
+          />
           <Field label="Requester" value={data.requester} />
           <Field label="Customer" value={data.customer_id} />
           <Field label="Site" value={data.site_id} />

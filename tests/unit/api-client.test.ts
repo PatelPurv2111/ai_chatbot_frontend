@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 
 import { apiClient, ApiError, ticketsUrl } from "@/lib/api/client"
-import { currentUser, signOut } from "@/lib/auth/session"
+import { currentSession, signIn, signOut } from "@/lib/auth/session"
 
 function mockFetch(body: unknown, status = 200) {
   return vi
@@ -23,33 +23,65 @@ describe("ticketsUrl", () => {
 })
 
 describe("apiClient", () => {
-  it("sends the development user header", async () => {
+  it("sends the session token as a bearer token", async () => {
     const fetch = mockFetch({ items: [] })
 
     await apiClient.getTicketComments("INC-1")
 
     const [, init] = fetch.mock.calls[0]
-    expect((init?.headers as Record<string, string>)["X-Development-User"]).toBe("nikunj")
+    const headers = init?.headers as Record<string, string>
+    expect(headers.Authorization).toBe("Bearer test-token")
+    expect(headers).not.toHaveProperty("X-Development-User")
   })
 
-  it("sends no identity when signed out", async () => {
+  it("sends no token when signed out", async () => {
     signOut()
     const fetch = mockFetch({ items: [] })
 
     await apiClient.getTicketComments("INC-1")
 
     const [, init] = fetch.mock.calls[0]
-    expect(init?.headers as Record<string, string>).not.toHaveProperty(
-      "X-Development-User",
-    )
+    expect(init?.headers as Record<string, string>).not.toHaveProperty("Authorization")
   })
 
-  it("signs out when the backend rejects the identity", async () => {
-    mockFetch({ detail: "Unknown development user" }, 401)
+  it("sends no token once the session has expired", async () => {
+    signIn({
+      token: "old",
+      name: "Old",
+      expiresAt: new Date(Date.now() - 1000).toISOString(),
+    })
+    const fetch = mockFetch({ items: [] })
+
+    await apiClient.getTicketComments("INC-1")
+
+    const [, init] = fetch.mock.calls[0]
+    expect(init?.headers as Record<string, string>).not.toHaveProperty("Authorization")
+  })
+
+  it("signs out when the backend ends the session", async () => {
+    mockFetch({ detail: "Your session has ended. Sign in again." }, 401)
 
     await apiClient.getMe().catch(() => {})
 
-    expect(currentUser()).toBeNull()
+    expect(currentSession()).toBeNull()
+  })
+
+  it("stays signed in when a request is merely forbidden", async () => {
+    mockFetch({ detail: "Insufficient role" }, 403)
+
+    await apiClient.getUsers().catch(() => {})
+
+    expect(currentSession()).not.toBeNull()
+  })
+
+  it("asks for the change policy of one category", async () => {
+    const fetch = mockFetch({})
+
+    await apiClient.getChangePolicy("Security")
+
+    expect(fetch.mock.calls[0][0]).toBe(
+      "http://api.test/api/v1/changes/policy?category=Security",
+    )
   })
 
   it("encodes ticket IDs in the path", async () => {

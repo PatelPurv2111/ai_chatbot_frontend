@@ -1,15 +1,24 @@
 /**
- * Development sign-in session.
+ * Sign-in session.
  *
- * Stores which development identity the browser signed in as; the API client
- * sends it as ``X-Development-User``. The backend accepts that header only when
- * APP_ENV=development. Replaced by the OIDC session once company sign-in is
- * connected (Phase 4); nothing here is a real credential.
+ * Holds the bearer token the backend issued at sign-in (``POST /auth/login``),
+ * plus the name to greet the user with before their profile loads. The API
+ * client sends the token on every request; a 401 or an expired token ends the
+ * session. The backend re-checks the account on every request, so this store
+ * only decides whether to show the workspace or the login page.
  */
 
 import { useSyncExternalStore } from "react"
 
-const STORAGE_KEY = "alterego.sa.development-user"
+const STORAGE_KEY = "alterego.sa.session"
+
+export type StoredSession = {
+  token: string
+  /** Display name, for the greeting before /me has loaded. */
+  name: string
+  /** ISO timestamp; after it the token is refused anyway. */
+  expiresAt: string
+}
 
 type Listener = () => void
 const listeners = new Set<Listener>()
@@ -29,25 +38,52 @@ function write(value: string | null) {
   } catch {
     // Storage blocked: the session lasts until reload.
   }
-  memory = value
+  raw = value
   listeners.forEach((listener) => listener())
 }
 
 // Mirrors storage, so a blocked localStorage still works for this page load.
-let memory: string | null = null
+let raw: string | null = null
 let loaded = false
 
-export function currentUser(): string | null {
-  if (typeof window === "undefined") return null
-  if (!loaded) {
-    memory = read()
-    loaded = true
+function parse(value: string | null): StoredSession | null {
+  if (!value) return null
+  try {
+    const session = JSON.parse(value) as Partial<StoredSession>
+    if (
+      typeof session.token !== "string" ||
+      typeof session.name !== "string" ||
+      typeof session.expiresAt !== "string"
+    ) {
+      return null
+    }
+    if (Date.parse(session.expiresAt) <= Date.now()) return null
+    return session as StoredSession
+  } catch {
+    return null // an old or damaged value: treat as signed out
   }
-  return memory
 }
 
-export function signIn(key: string) {
-  write(key)
+function snapshot(): string | null {
+  if (typeof window === "undefined") return null
+  if (!loaded) {
+    raw = read()
+    loaded = true
+  }
+  return raw
+}
+
+export function currentSession(): StoredSession | null {
+  return parse(snapshot())
+}
+
+/** The bearer token to send, or ``null`` when signed out or expired. */
+export function currentToken(): string | null {
+  return currentSession()?.token ?? null
+}
+
+export function signIn(session: StoredSession) {
+  write(JSON.stringify(session))
 }
 
 export function signOut() {
@@ -59,7 +95,7 @@ function subscribe(listener: Listener) {
   // Signing in or out in another tab applies here too.
   const onStorage = (event: StorageEvent) => {
     if (event.key !== STORAGE_KEY) return
-    memory = event.newValue
+    raw = event.newValue
     listener()
   }
   window.addEventListener("storage", onStorage)
@@ -79,14 +115,28 @@ const LOADING = "\u0000loading"
 export function useSession(): SessionState {
   const value = useSyncExternalStore(
     subscribe,
-    () => currentUser() ?? "",
+    () => snapshot() ?? "",
     () => LOADING,
   )
   if (value === LOADING) return { status: "loading" }
-  return value ? { status: "signed-in", user: value } : { status: "signed-out" }
+  const session = parse(value)
+  return session ? { status: "signed-in", user: session.name } : { status: "signed-out" }
 }
 
-/** "nikunj" → "Nikunj", for greetings before the profile has loaded. */
-export function displayName(key: string) {
-  return key.charAt(0).toUpperCase() + key.slice(1)
+/** "jane doe" → "Jane doe", for greetings before the profile has loaded. */
+export function displayName(name: string) {
+  return name.charAt(0).toUpperCase() + name.slice(1)
+}
+
+/** Stores what ``POST /auth/login`` (or a password change) returned. */
+export function startSession(result: {
+  access_token: string
+  expires_at: string
+  user: { username: string | null; email: string | null }
+}) {
+  signIn({
+    token: result.access_token,
+    name: result.user.username ?? result.user.email ?? "",
+    expiresAt: result.expires_at,
+  })
 }

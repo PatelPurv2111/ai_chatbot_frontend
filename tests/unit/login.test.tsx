@@ -3,10 +3,11 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { LoginView, safeNext } from "@/components/auth/login-view"
 import { AppShell } from "@/components/app-shell"
-import { apiClient } from "@/lib/api/client"
-import { currentUser, signOut } from "@/lib/auth/session"
+import { LoginView, safeNext } from "@/components/auth/login-view"
+import { apiClient, ApiError } from "@/lib/api/client"
+import type { Me } from "@/lib/api/types"
+import { currentSession, signOut } from "@/lib/auth/session"
 
 const navigation = vi.hoisted(() => ({
   pathname: "/login",
@@ -25,17 +26,24 @@ function renderWithQuery(ui: React.ReactNode) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
 }
 
+const rohan: Me = {
+  subject: "4a2b",
+  username: "Rohan",
+  email: "rohan@company.test",
+  roles: ["soc_analyst"],
+  customer_ids: ["customer-bravo"],
+  site_ids: ["bravo-central"],
+  classifications: ["public", "internal", "restricted"],
+  ticket_access: { Network: "read", Security: "work", Access: "read" },
+  permissions: ["knowledge.restricted"],
+  auth_mode: "password",
+}
+
 const identities = {
   items: [
     {
-      key: "nikunj",
-      username: "Nikunj Mateida",
-      roles: ["managing_director"],
-      customer_ids: ["customer-alpha", "customer-bravo"],
-      site_ids: ["alpha-north", "alpha-west", "bravo-central"],
-    },
-    {
       key: "rohan",
+      email: "rohan@alterego-technology.com",
       username: "Rohan",
       roles: ["soc_analyst"],
       customer_ids: ["customer-bravo"],
@@ -49,48 +57,100 @@ beforeEach(() => {
   navigation.pathname = "/login"
   navigation.params = new URLSearchParams()
   navigation.replace.mockReset()
-  vi.spyOn(apiClient, "getDevelopmentIdentities").mockResolvedValue(identities)
+  vi.spyOn(apiClient, "getDevelopmentIdentities").mockRejectedValue(
+    new ApiError("Not Found", 404),
+  )
 })
 
 describe("LoginView", () => {
-  it("signs in as the chosen identity and returns to the page asked for", async () => {
+  it("signs in with email and password and returns to the page asked for", async () => {
     const user = userEvent.setup()
+    const login = vi.spyOn(apiClient, "login").mockResolvedValue({
+      access_token: "token-123",
+      token_type: "bearer",
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      user: rohan,
+    })
     navigation.params = new URLSearchParams({ next: "/knowledge" })
     renderWithQuery(<LoginView />)
 
     expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument()
     expect(screen.getAllByAltText("Alterego Technology Ltd").length).toBeGreaterThan(0)
-    await user.click(await screen.findByText("Rohan"))
-    await user.click(screen.getByRole("button", { name: "Continue as Rohan" }))
+    await user.type(screen.getByLabelText("Email"), " rohan@company.test ")
+    await user.type(screen.getByLabelText("Password"), "correct horse battery")
+    await user.click(screen.getByRole("button", { name: /sign in/i }))
 
-    expect(currentUser()).toBe("rohan")
-    expect(navigation.replace).toHaveBeenCalledWith("/knowledge")
+    expect(login).toHaveBeenCalledWith("rohan@company.test", "correct horse battery")
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/knowledge"))
+    expect(currentSession()).toMatchObject({ token: "token-123", name: "Rohan" })
   })
 
-  it("filters identities by role", async () => {
+  it("shows the backend's reason when sign-in is refused", async () => {
+    const user = userEvent.setup()
+    vi.spyOn(apiClient, "login").mockRejectedValue(
+      new ApiError("Incorrect email or password", 401),
+    )
+    renderWithQuery(<LoginView />)
+
+    await user.type(screen.getByLabelText("Email"), "rohan@company.test")
+    await user.type(screen.getByLabelText("Password"), "wrong")
+    await user.click(screen.getByRole("button", { name: /sign in/i }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Incorrect email or password",
+    )
+    expect(currentSession()).toBeNull()
+    expect(navigation.replace).not.toHaveBeenCalled()
+  })
+
+  it("keeps the button disabled until both fields are filled", async () => {
     const user = userEvent.setup()
     renderWithQuery(<LoginView />)
 
-    await user.type(await screen.findByLabelText("Filter identities"), "soc")
-
-    expect(screen.getByText("Rohan")).toBeInTheDocument()
-    expect(screen.queryByText("Nikunj Mateida")).not.toBeInTheDocument()
+    const button = screen.getByRole("button", { name: /sign in/i })
+    expect(button).toBeDisabled()
+    await user.type(screen.getByLabelText("Email"), "rohan@company.test")
+    expect(button).toBeDisabled()
+    await user.type(screen.getByLabelText("Password"), "x")
+    expect(button).toBeEnabled()
   })
 
-  it("keeps company sign-in visibly unavailable", async () => {
+  it("can show the password while typing", async () => {
+    const user = userEvent.setup()
+    renderWithQuery(<LoginView />)
+
+    expect(screen.getByLabelText("Password")).toHaveAttribute("type", "password")
+    await user.click(screen.getByRole("button", { name: "Show password" }))
+    expect(screen.getByLabelText("Password")).toHaveAttribute("type", "text")
+  })
+
+  it("offers seeded development accounts when the API runs in development", async () => {
+    const user = userEvent.setup()
+    vi.mocked(apiClient.getDevelopmentIdentities).mockResolvedValue(identities)
+    renderWithQuery(<LoginView />)
+
+    await user.click(await screen.findByRole("button", { name: /Rohan/ }))
+
+    expect(screen.getByLabelText("Email")).toHaveValue("rohan@alterego-technology.com")
+    expect(screen.getByLabelText("Password")).toHaveFocus()
+  })
+
+  it("tells newcomers who creates accounts, with no self sign-up", async () => {
     renderWithQuery(<LoginView />)
 
     expect(
-      screen.getByRole("button", { name: /continue with company sign-in/i }),
-    ).toBeDisabled()
+      screen.getByText(/ask your team lead or managing director/i),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: /request access/i }),
+    ).not.toBeInTheDocument()
   })
 
-  it("explains when the identities cannot be loaded", async () => {
-    vi.mocked(apiClient.getDevelopmentIdentities).mockRejectedValue(new Error("down"))
+  it("shows no development accounts outside development", async () => {
     renderWithQuery(<LoginView />)
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/APP_ENV=development/)
-    expect(screen.getByRole("button", { name: "Choose an identity" })).toBeDisabled()
+    await waitFor(() => expect(apiClient.getDevelopmentIdentities).toHaveBeenCalled())
+    expect(screen.queryByText("Development accounts")).not.toBeInTheDocument()
   })
 })
 
