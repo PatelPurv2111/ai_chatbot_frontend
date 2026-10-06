@@ -10,7 +10,6 @@ import type {
   ChatFeedback,
   ChatSessionList,
   ChatToolList,
-  DevelopmentIdentityList,
   HealthStatus,
   Me,
   Readiness,
@@ -189,9 +188,6 @@ export const apiClient = {
   resetUserPassword: (userId: string, password: string) =>
     postJson<Account>(`${userUrl(userId)}/password`, { password }),
   unlockUser: (userId: string) => postJson<Account>(`${userUrl(userId)}/unlock`, {}),
-  /** Development only (404 otherwise): seeded accounts to sign in as. */
-  getDevelopmentIdentities: (signal?: AbortSignal) =>
-    getJson<DevelopmentIdentityList>(`${apiBaseUrl}/auth/development-identities`, signal),
   getLiveHealth: (signal?: AbortSignal) =>
     getJson<HealthStatus>(`${apiOrigin}/health/live`, signal),
   getReadyHealth: (signal?: AbortSignal) =>

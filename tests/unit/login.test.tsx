@@ -39,27 +39,11 @@ const rohan: Me = {
   auth_mode: "password",
 }
 
-const identities = {
-  items: [
-    {
-      key: "rohan",
-      email: "rohan@alterego-technology.com",
-      username: "Rohan",
-      roles: ["soc_analyst"],
-      customer_ids: ["customer-bravo"],
-      site_ids: ["bravo-central"],
-    },
-  ],
-}
-
 beforeEach(() => {
   signOut()
   navigation.pathname = "/login"
   navigation.params = new URLSearchParams()
   navigation.replace.mockReset()
-  vi.spyOn(apiClient, "getDevelopmentIdentities").mockRejectedValue(
-    new ApiError("Not Found", 404),
-  )
 })
 
 describe("LoginView", () => {
@@ -124,17 +108,6 @@ describe("LoginView", () => {
     expect(screen.getByLabelText("Password")).toHaveAttribute("type", "text")
   })
 
-  it("offers seeded development accounts when the API runs in development", async () => {
-    const user = userEvent.setup()
-    vi.mocked(apiClient.getDevelopmentIdentities).mockResolvedValue(identities)
-    renderWithQuery(<LoginView />)
-
-    await user.click(await screen.findByRole("button", { name: /Rohan/ }))
-
-    expect(screen.getByLabelText("Email")).toHaveValue("rohan@alterego-technology.com")
-    expect(screen.getByLabelText("Password")).toHaveFocus()
-  })
-
   it("tells newcomers who creates accounts, with no self sign-up", async () => {
     renderWithQuery(<LoginView />)
 
@@ -144,13 +117,6 @@ describe("LoginView", () => {
     expect(
       screen.queryByRole("link", { name: /request access/i }),
     ).not.toBeInTheDocument()
-  })
-
-  it("shows no development accounts outside development", async () => {
-    renderWithQuery(<LoginView />)
-
-    await waitFor(() => expect(apiClient.getDevelopmentIdentities).toHaveBeenCalled())
-    expect(screen.queryByText("Development accounts")).not.toBeInTheDocument()
   })
 })
 

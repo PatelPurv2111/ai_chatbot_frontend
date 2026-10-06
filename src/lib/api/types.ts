@@ -258,18 +258,6 @@ export type Readiness = {
   services: Record<string, { status: "ok" | "unavailable" | "missing" | string }>
 }
 
-export type DevelopmentIdentity = {
-  key: string
-  /** Sign-in email of the seeded account (python -m app.auth seed-dev). */
-  email: string
-  username: string | null
-  roles: string[]
-  customer_ids: string[]
-  site_ids: string[]
-}
-
-export type DevelopmentIdentityList = { items: DevelopmentIdentity[] }
-
 export type SimilarIncident = {
   ticket: Ticket
   /** Similarity of the two tickets' text, 0–1. */

@@ -1,7 +1,9 @@
-import type { ReactNode } from "react"
+import { CheckIcon, CopyIcon, TerminalIcon } from "lucide-react"
+import { useState, type ReactNode } from "react"
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { ChatCitation } from "@/lib/api/types"
+import { cn } from "@/lib/utils"
 
 type InlineContext = {
   citations: Map<number, ChatCitation>
@@ -14,11 +16,20 @@ type InlineContext = {
 type Block =
   | { kind: "paragraph"; text: string }
   | { kind: "heading"; text: string }
-  | { kind: "list"; ordered: boolean; items: string[] }
+  | { kind: "list"; ordered: boolean; items: string[]; start?: number }
+  | { kind: "code"; language: string; lines: string[] }
 
 const HEADING = /^#{1,4}\s+(.*)$/
 const BULLET = /^\s*[-*•]\s+(.*)$/
 const NUMBERED = /^\s*\d+[.)]\s+(.*)$/
+// A code fence, possibly after text on the same line ("Set the speed: ```shell").
+const FENCE_OPEN = /^(.*?)```\s*([\w+-]*)\s*$/
+const FENCE_CLOSE = /^\s*```\s*$/
+// A whole code block on one line: "Set the speed: ```shell Device(config-if)# speed 100```".
+const FENCE_INLINE =
+  /^(.*?)```(?:(shell|bash|cmd|console|text|cli|ios)\b)?\s*(.+?)\s*```\s*$/
+// Splits one-line CLI runs before each prompt: "Device# ... Device(config)# ...".
+const CLI_PROMPT = /\s+(?=[\w.-]+(?:\([\w-]+\))?[#>]\s)/
 // Bold, inline code, citation markers and ticket-like IDs (INC-1035, SR-22).
 const INLINE = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[\d{1,2}\]|\b[A-Z]{2,5}-\d{2,6}\b)/g
 
@@ -26,13 +37,19 @@ const INLINE = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[\d{1,2}\]|\b[A-Z]{2,5}-\d{2,6}\b)/g
 export function parseBlocks(content: string): Block[] {
   const blocks: Block[] = []
   let paragraph: string[] = []
+  let code: { language: string; lines: string[] } | null = null
 
   const flushParagraph = () => {
     if (paragraph.length) blocks.push({ kind: "paragraph", text: paragraph.join(" ") })
     paragraph = []
   }
 
-  for (const line of content.split("\n")) {
+  const pushCode = (language: string, lines: string[]) => {
+    flushParagraph()
+    blocks.push({ kind: "code", language, lines })
+  }
+
+  const pushText = (line: string) => {
     const heading = HEADING.exec(line)
     const bullet = BULLET.exec(line)
     const numbered = bullet ? null : NUMBERED.exec(line)
@@ -47,8 +64,19 @@ export function parseBlocks(content: string): Block[] {
       flushParagraph()
       const ordered = numbered !== null
       const last = blocks.at(-1)
-      if (last?.kind === "list" && last.ordered === ordered) last.items.push(item[1])
-      else blocks.push({ kind: "list", ordered, items: [item[1]] })
+      if (last?.kind === "list" && last.ordered === ordered) {
+        last.items.push(item[1])
+      } else {
+        const list: Extract<Block, { kind: "list" }> = {
+          kind: "list",
+          ordered,
+          items: [item[1]],
+        }
+        // Steps split by code blocks keep counting: 1, [code], 2, [code], 3.
+        const start = ordered ? nextStepNumber(blocks) : 1
+        if (start > 1) list.start = start
+        blocks.push(list)
+      }
     } else {
       const last = blocks.at(-1)
       // An indented line right after a list item continues that item.
@@ -59,8 +87,124 @@ export function parseBlocks(content: string): Block[] {
       }
     }
   }
+
+  for (const line of content.split("\n")) {
+    if (code) {
+      if (FENCE_CLOSE.test(line)) {
+        pushCode(code.language, code.lines)
+        code = null
+      } else {
+        code.lines.push(line.replace(/^\s{0,4}/, ""))
+      }
+      continue
+    }
+
+    const inline = line.includes("```") ? FENCE_INLINE.exec(line) : null
+    const open = inline ? null : line.includes("```") ? FENCE_OPEN.exec(line) : null
+    if (inline) {
+      if (inline[1].trim()) pushText(inline[1].trimEnd())
+      pushCode(inline[2] ?? "", inline[3].split(CLI_PROMPT))
+    } else if (open) {
+      if (open[1].trim()) pushText(open[1].trimEnd())
+      flushParagraph()
+      code = { language: open[2], lines: [] }
+    } else {
+      pushText(line)
+    }
+  }
+  // A block still open while the answer streams in is shown as it stands.
+  if (code?.lines.length) pushCode(code.language, code.lines)
   flushParagraph()
   return blocks
+}
+
+/** The number the next ordered list should start at, if it continues earlier steps. */
+function nextStepNumber(blocks: Block[]): number {
+  let index = blocks.length - 1
+  if (blocks[index]?.kind !== "code") return 1
+  while (blocks[index]?.kind === "code") index--
+  const previous = blocks[index]
+  return previous?.kind === "list" && previous.ordered
+    ? (previous.start ?? 1) + previous.items.length
+    : 1
+}
+
+// A device prompt before a command: "Device#", "Switch(config-if)#", "Router>".
+const PROMPT = /^([\w.-]+(?:\([\w-]+\))?[#>])\s?(.*)$/
+
+function CodeBlock({
+  language,
+  lines,
+  nested,
+}: {
+  language: string
+  lines: string[]
+  /** Sits under a numbered step, so it is indented to line up with the step text. */
+  nested: boolean
+}) {
+  const [copied, setCopied] = useState(false)
+  const parsed = lines.map((line) => {
+    const match = PROMPT.exec(line)
+    return match ? { prompt: match[1], command: match[2] } : { prompt: "", command: line }
+  })
+  // Prompts are not part of the command: copy only what is typed into the device.
+  const isCli = parsed.some((line) => line.prompt)
+  const label =
+    language && !["shell", "bash", "text"].includes(language) ? language : null
+
+  const copy = async () => {
+    const text = parsed.map((line) => (isCli ? line.command : line.prompt + line.command))
+    try {
+      await navigator.clipboard.writeText(text.join("\n"))
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch {
+      // Clipboard can be blocked (insecure origin, permissions); nothing to undo.
+    }
+  }
+
+  return (
+    <div
+      className={cn(
+        "overflow-hidden rounded-lg border border-border bg-zinc-950 text-zinc-100 shadow-sm dark:bg-black/60",
+        nested && "ml-6",
+      )}
+    >
+      <div className="flex items-center justify-between border-b border-white/10 bg-white/[0.04] px-3 py-1.5 text-[0.7rem] text-zinc-400">
+        <span className="inline-flex items-center gap-1.5 font-medium">
+          <TerminalIcon className="size-3.5" />
+          {isCli ? "CLI commands" : (label ?? "Code")}
+        </span>
+        <button
+          type="button"
+          onClick={copy}
+          aria-label={
+            copied ? "Copied" : isCli ? "Copy commands without prompts" : "Copy"
+          }
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          {copied ? (
+            <CheckIcon className="size-3.5" />
+          ) : (
+            <CopyIcon className="size-3.5" />
+          )}
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <pre className="overflow-x-auto px-3.5 py-3 font-mono text-[0.84rem] leading-6">
+        <code>
+          {parsed.map((line, index) => (
+            <span key={index} className="block whitespace-pre">
+              {line.prompt && (
+                <span className="text-zinc-500 select-none">{line.prompt} </span>
+              )}
+              <span className="font-semibold text-emerald-300">{line.command}</span>
+            </span>
+          ))}
+        </code>
+      </pre>
+    </div>
+  )
 }
 
 function CitationMarker({
@@ -149,6 +293,18 @@ export function AnswerText({
   return (
     <div className="space-y-3 text-[0.94rem] leading-7 text-foreground/90">
       {blocks.map((block, index) => {
+        if (block.kind === "code") {
+          return (
+            <CodeBlock
+              key={index}
+              language={block.language}
+              lines={block.lines}
+              nested={
+                blocks.slice(0, index).findLast((b) => b.kind !== "code")?.kind === "list"
+              }
+            />
+          )
+        }
         if (block.kind === "heading") {
           return (
             <p key={index} className="pt-1 font-semibold text-foreground">
@@ -162,6 +318,7 @@ export function AnswerText({
           return (
             <List
               key={index}
+              start={block.ordered ? block.start : undefined}
               className={
                 block.ordered
                   ? "list-decimal space-y-1.5 pl-5 marker:font-mono marker:text-xs marker:text-muted-foreground"

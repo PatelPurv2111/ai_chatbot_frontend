@@ -3,9 +3,15 @@ import type { ReactNode } from "react"
 import { BrandLogo, COMPANY_NAME, PRODUCT_NAME } from "@/components/brand"
 
 const promises = [
-  ["Approved first", "A ticket changes only after you confirm it."],
-  ["Role-based", "You see and change only what your role, customers and sites allow."],
-  ["Traceable", "Each sign-in and lookup is written to the audit log."],
+  [
+    "Nothing changes without approval",
+    "Every ticket update is confirmed by you, and status or priority changes by a lead.",
+  ],
+  [
+    "Access follows your role",
+    "You only see the tickets of your own customers and sites.",
+  ],
+  ["Fully audited", "Every sign-in, search and change is recorded for review."],
 ] as const
 
 function BrandPanel() {
@@ -30,7 +36,7 @@ function BrandPanel() {
             {PRODUCT_NAME}
           </p>
           <p className="text-[2.1rem] leading-[1.15] font-semibold tracking-tight text-balance">
-            Service desk answers, with the source attached.
+            Resolve tickets faster. Every answer shows its source.
           </p>
         </div>
         <ul className="space-y-3">

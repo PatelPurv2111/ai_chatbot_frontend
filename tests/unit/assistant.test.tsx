@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, render, screen, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -123,6 +123,37 @@ describe("parseBlocks", () => {
       { kind: "list", ordered: false, items: ["a", "b"] },
     ])
   })
+
+  it("keeps fenced commands as code blocks and step numbers counting", () => {
+    const blocks = parseBlocks(
+      [
+        "1. Enter the interface:",
+        "```shell",
+        "Device# configure terminal",
+        "Device(config)# interface gigabitethernet1/0/3",
+        "```",
+        "2. Set the speed: ```shell Device(config-if)# speed 100 Device(config-if)# duplex full```",
+      ].join("\n"),
+    )
+
+    expect(blocks).toEqual([
+      { kind: "list", ordered: true, items: ["Enter the interface:"] },
+      {
+        kind: "code",
+        language: "shell",
+        lines: [
+          "Device# configure terminal",
+          "Device(config)# interface gigabitethernet1/0/3",
+        ],
+      },
+      { kind: "list", ordered: true, items: ["Set the speed:"], start: 2 },
+      {
+        kind: "code",
+        language: "shell",
+        lines: ["Device(config-if)# speed 100", "Device(config-if)# duplex full"],
+      },
+    ])
+  })
 })
 
 describe("AnswerText", () => {
@@ -143,6 +174,34 @@ describe("AnswerText", () => {
     expect(screen.queryByRole("button", { name: "INC-9999" })).not.toBeInTheDocument()
     expect(screen.getByText("INC-9999")).toBeInTheDocument()
     expect(screen.getByText("Escalate").tagName).toBe("STRONG")
+  })
+
+  it("shows CLI commands in a block and copies them without prompts", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    })
+    renderWithProviders(
+      <AnswerText
+        content={
+          "1. Set the speed:\n```shell\nDevice(config)# interface gi1/0/3\nDevice(config-if)# speed 100\n```"
+        }
+        citations={new Map()}
+        tickets={new Set()}
+        onCite={() => {}}
+        onOpenTicket={() => {}}
+      />,
+    )
+
+    expect(screen.getByText("speed 100").closest("pre")).not.toBeNull()
+    // fireEvent, not userEvent: userEvent swaps in its own clipboard.
+    fireEvent.click(
+      screen.getByRole("button", { name: /copy commands without prompts/i }),
+    )
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith("interface gi1/0/3\nspeed 100"),
+    )
   })
 
   it("never renders HTML from the model", () => {
