@@ -55,7 +55,8 @@ export function BrandLogo({
 
 /** The "A" and arrow on their own, for the sidebar and small spaces. Decorative. */
 export function BrandMark({ className }: { className?: string }) {
-  const size = { width: MARK.width, height: MARK.height }
+  // Always above the fold (sidebar header), so skip lazy-loading — it is often the LCP.
+  const size = { width: MARK.width, height: MARK.height, loading: "eager" as const }
   const base = cn("size-8 shrink-0 select-none", className)
   return (
     <>

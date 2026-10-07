@@ -154,6 +154,21 @@ describe("parseBlocks", () => {
       },
     ])
   })
+
+  it("keeps counting steps across bullet points, but not across paragraphs", () => {
+    const steps = parseBlocks(
+      "1. **Enable LLDP**\n- Run it globally.\n\n2. **Per interface**\n- Use the interface.",
+    )
+    expect(steps[2]).toEqual({
+      kind: "list",
+      ordered: true,
+      items: ["**Per interface**"],
+      start: 2,
+    })
+
+    const separate = parseBlocks("1. First list\n\nA new topic.\n\n1. Second list")
+    expect(separate[2]).toEqual({ kind: "list", ordered: true, items: ["Second list"] })
+  })
 })
 
 describe("AnswerText", () => {

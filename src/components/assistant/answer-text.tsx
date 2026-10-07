@@ -118,15 +118,22 @@ export function parseBlocks(content: string): Block[] {
   return blocks
 }
 
+/** Code blocks and bullet points directly under a numbered step belong to it. */
+const belongsToStep = (block: Block | undefined) =>
+  block?.kind === "code" || (block?.kind === "list" && !block.ordered)
+
+/** The numbered list the given block sits under, if only step details come between. */
+function parentStep(blocks: Block[], before: number) {
+  let index = before - 1
+  while (belongsToStep(blocks[index])) index--
+  const step = blocks[index]
+  return index < before - 1 && step?.kind === "list" && step.ordered ? step : null
+}
+
 /** The number the next ordered list should start at, if it continues earlier steps. */
 function nextStepNumber(blocks: Block[]): number {
-  let index = blocks.length - 1
-  if (blocks[index]?.kind !== "code") return 1
-  while (blocks[index]?.kind === "code") index--
-  const previous = blocks[index]
-  return previous?.kind === "list" && previous.ordered
-    ? (previous.start ?? 1) + previous.items.length
-    : 1
+  const step = parentStep(blocks, blocks.length)
+  return step ? (step.start ?? 1) + step.items.length : 1
 }
 
 // A device prompt before a command: "Device#", "Switch(config-if)#", "Router>".
@@ -299,9 +306,7 @@ export function AnswerText({
               key={index}
               language={block.language}
               lines={block.lines}
-              nested={
-                blocks.slice(0, index).findLast((b) => b.kind !== "code")?.kind === "list"
-              }
+              nested={parentStep(blocks, index + 1) !== null}
             />
           )
         }
@@ -322,7 +327,11 @@ export function AnswerText({
               className={
                 block.ordered
                   ? "list-decimal space-y-1.5 pl-5 marker:font-mono marker:text-xs marker:text-muted-foreground"
-                  : "list-disc space-y-1.5 pl-5 marker:text-muted-foreground/60"
+                  : cn(
+                      "list-disc space-y-1.5 pl-5 marker:text-muted-foreground/60",
+                      // Bullets under a numbered step are indented to sit inside it.
+                      parentStep(blocks, index + 1) && "ml-6",
+                    )
               }
             >
               {block.items.map((item, itemIndex) => (
