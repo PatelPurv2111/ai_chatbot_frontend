@@ -289,8 +289,4 @@ export const apiClient = {
     }
     return response.json() as Promise<Readiness>
   },
-  getDocumentFile: async (documentId: string, signal?: AbortSignal) => {
-    const url = `${apiBaseUrl}/knowledge/documents/${encodeURIComponent(documentId)}/file`
-    return (await request(url, { signal })).blob()
-  },
 }
