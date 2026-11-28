@@ -275,6 +275,7 @@ export function HelpWorkspace() {
                         key={result.citation.document_id}
                         rank={index + 1}
                         result={result}
+                        terms={data.terms}
                       />
                     ))}
                   </div>

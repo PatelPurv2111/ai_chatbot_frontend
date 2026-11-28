@@ -38,13 +38,14 @@ export type Citation = {
 
 export type KnowledgeSearchResult = {
   citation: Citation
+  snippet: string
   score: number
   classification: string
 }
 
 export type KnowledgeSearchResponse = {
   query: string
-  /** Query terms used internally by retrieval. */
+  /** Query terms to highlight in snippets. */
   terms: string[]
   results: KnowledgeSearchResult[]
 }
@@ -93,6 +94,7 @@ export type ToolCallRecord = {
 export type ChatCitation = Citation & {
   /** The number the answer cites, as in "[2]". */
   source: number
+  snippet: string
   classification: string
   /** False when the passage was retrieved but the answer did not cite it. */
   cited: boolean
@@ -277,7 +279,7 @@ export type SimilarIncidentList = {
 /** Past tickets and articles matching a problem as it is being described. */
 export type SuggestionResponse = {
   text: string
-  /** Query terms used internally by retrieval. */
+  /** Words to highlight in article snippets. */
   terms: string[]
   /** Resolved ones carry the fix; open ones mean it is already reported. */
   tickets: SimilarIncident[]

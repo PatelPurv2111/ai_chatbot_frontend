@@ -170,6 +170,7 @@ export function KnowledgeWorkspace() {
                     key={`${result.citation.document_id}-${result.citation.page}-${index}`}
                     rank={index + 1}
                     result={result}
+                    terms={search.data.terms}
                   />
                 ))}
               </div>
