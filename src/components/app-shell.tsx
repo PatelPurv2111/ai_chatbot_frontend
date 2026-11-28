@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
+  BarChart3Icon,
   BookOpenIcon,
   LifeBuoyIcon,
   LogOutIcon,
@@ -52,6 +53,7 @@ import {
 import { TooltipProvider } from "@/components/ui/tooltip"
 
 const workspaceLinks = [
+  { href: "/dashboard", label: "Analytics", icon: BarChart3Icon },
   { href: "/", label: "Tickets", icon: TicketIcon },
   { href: "/help", label: "Get help", icon: LifeBuoyIcon },
   { href: "/changes", label: "Changes", icon: PencilLineIcon },
@@ -304,7 +306,7 @@ function Workspace({ children }: { children: ReactNode }) {
   const current =
     [...workspaceLinks, ...adminLinks, ...accountLinks].find(
       (link) => link.href !== "/" && pathname.startsWith(link.href),
-    ) ?? workspaceLinks[0]
+    ) ?? workspaceLinks.find((link) => link.href === "/") ?? workspaceLinks[0]
 
   return (
     <TooltipProvider>

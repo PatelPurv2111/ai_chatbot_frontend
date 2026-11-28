@@ -48,19 +48,34 @@ function Question({
   content,
   at,
   initial,
+  optimistic = false,
 }: {
   content: string
   at: string | number
   initial: string
+  optimistic?: boolean
 }) {
   return (
-    <div className="flex gap-3">
+    <div className={cn("flex gap-3", optimistic && "animate-in fade-in duration-200")}>
       <UserMark initial={initial} />
       <div className="min-w-0 flex-1 pt-0.5">
-        <p className="text-[0.95rem] leading-6 font-medium whitespace-pre-wrap text-foreground">
+        <p
+          className={cn(
+            "text-[0.95rem] leading-6 font-medium whitespace-pre-wrap text-foreground",
+            optimistic && "opacity-95",
+          )}
+        >
           {content}
         </p>
-        <p className="mt-0.5 text-xs text-muted-foreground">You · {time(at)}</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          You · {time(at)}
+          {optimistic && (
+            <span className="ml-2 inline-flex items-center gap-1 font-normal text-muted-foreground/75">
+              <span className="size-1.5 animate-pulse rounded-full bg-brand-green" />
+              Sending
+            </span>
+          )}
+        </p>
       </div>
     </div>
   )
@@ -240,6 +255,7 @@ export function MessageThread({
                 content={pending.question}
                 at={pending.startedAt}
                 initial={initial}
+                optimistic
               />
             </li>
             <li className="flex gap-3">

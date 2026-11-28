@@ -3,11 +3,18 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import {
   AlertCircleIcon,
+  ArrowLeftIcon,
   CircleCheckIcon,
   CircleDotIcon,
+  FilterIcon,
   InboxIcon,
   LoaderIcon,
+  Maximize2Icon,
+  Minimize2Icon,
+  SearchIcon,
+  SlidersHorizontalIcon,
   TicketIcon,
+  XIcon,
 } from "lucide-react"
 import { useCallback, useState } from "react"
 
@@ -19,9 +26,13 @@ import {
 } from "@/components/tickets/ticket-filters"
 import { PageHeader } from "@/components/page-header"
 import { StatCard } from "@/components/stat-card"
-import { TicketDetailSheet } from "@/components/tickets/ticket-detail-sheet"
+import {
+  TicketDetailView,
+  TicketDetailSheet,
+} from "@/components/tickets/ticket-detail-sheet"
 import { TicketPagination } from "@/components/tickets/ticket-pagination"
 import { TicketStatusChart } from "@/components/tickets/ticket-status-chart"
+import { PriorityBadge, StatusBadge } from "@/components/tickets/ticket-badges"
 import { TicketTable, TicketTableSkeleton } from "@/components/tickets/ticket-table"
 import { Button } from "@/components/ui/button"
 import {
@@ -31,9 +42,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { apiClient } from "@/lib/api/client"
+import { formatDateTime } from "@/lib/format"
+import type { Ticket } from "@/lib/api/types"
 import { cn } from "@/lib/utils"
 
 const PAGE_SIZE = 10
@@ -45,10 +59,52 @@ const summaryTiles = [
   { key: "Resolved", label: "Resolved", icon: CircleCheckIcon, tone: "emerald" },
 ] as const
 
+/** Left sidebar ticket item in master-detail / full screen view */
+function TicketSidebarItem({
+  ticket,
+  isSelected,
+  onSelect,
+}: {
+  ticket: Ticket
+  isSelected: boolean
+  onSelect: (id: string) => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(ticket.id)}
+      className={cn(
+        "group w-full rounded-lg border p-3 text-left transition-all hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        isSelected
+          ? "border-primary/50 bg-primary/5 shadow-xs"
+          : "border-border/60 bg-card/60 hover:border-border",
+      )}
+    >
+      <div className="flex items-center justify-between gap-1.5">
+        <span className="font-mono text-xs font-semibold text-muted-foreground group-hover:text-foreground">
+          {ticket.id}
+        </span>
+        <div className="flex items-center gap-1.5">
+          <StatusBadge status={ticket.status} />
+        </div>
+      </div>
+      <p className="mt-1 line-clamp-1 text-sm font-semibold text-foreground group-hover:text-primary">
+        {ticket.subject}
+      </p>
+      <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
+        <span className="truncate">{ticket.category}</span>
+        <span className="tabular-nums">{ticket.site_id}</span>
+      </div>
+    </button>
+  )
+}
+
 export function TicketDashboard() {
   const [filters, setFilters] = useState<TicketFilterState>(emptyFilters)
   const [page, setPage] = useState(1)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [isFullScreen, setIsFullScreen] = useState(false)
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true)
   const debouncedQuery = useDebouncedValue(filters.query.trim(), 300)
 
   const ticketQuery = {
@@ -58,10 +114,10 @@ export function TicketDashboard() {
     page,
     pageSize: PAGE_SIZE,
   }
+
   const tickets = useQuery({
     queryKey: ["tickets", ticketQuery],
     queryFn: ({ signal }) => apiClient.getTickets(ticketQuery, signal),
-    // Keep showing the current rows while the next page or filter loads: no flashing.
     placeholderData: keepPreviousData,
   })
 
@@ -69,17 +125,182 @@ export function TicketDashboard() {
     setFilters(next)
     setPage(1)
   }, [])
-  const closeDetail = useCallback(() => setSelectedId(null), [])
+
+  const closeDetail = useCallback(() => {
+    setSelectedId(null)
+    setIsFullScreen(false)
+  }, [])
+
+  const handleSelectTicket = useCallback((id: string) => {
+    setSelectedId(id)
+  }, [])
+
+  const toggleFullScreen = useCallback(() => {
+    setIsFullScreen((prev) => !prev)
+  }, [])
 
   const data = tickets.data
   const counts = data?.status_counts ?? {}
 
+  // Master-detail / full screen view when a ticket is selected
+  if (selectedId) {
+    return (
+      <div className="flex h-[calc(100vh-5rem)] flex-col overflow-hidden rounded-xl border bg-background shadow-sm">
+        {/* Top Control Bar */}
+        <div className="flex h-13 shrink-0 items-center justify-between border-b bg-muted/30 px-4">
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={closeDetail}
+              className="gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+            >
+              <ArrowLeftIcon className="size-4" />
+              <span>Back to Tickets</span>
+            </Button>
+            <span className="text-muted-foreground/40">|</span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsSidebarOpen((prev) => !prev)}
+              className="h-8 gap-1.5 text-xs"
+            >
+              <SlidersHorizontalIcon className="size-3.5" />
+              <span>{isSidebarOpen ? "Hide Ticket List" : "Show Ticket List"}</span>
+            </Button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={toggleFullScreen}
+              className="h-8 gap-1.5 text-xs"
+            >
+              {isFullScreen ? (
+                <>
+                  <Minimize2Icon className="size-3.5" />
+                  <span>Split view</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2Icon className="size-3.5" />
+                  <span>Full screen</span>
+                </>
+              )}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={closeDetail}
+              className="rounded-full text-muted-foreground hover:text-foreground"
+              aria-label="Close"
+            >
+              <XIcon className="size-4" />
+            </Button>
+          </div>
+        </div>
+
+        {/* Master Detail Panels */}
+        <div className="flex flex-1 overflow-hidden">
+          {/* Ticket List Sidebar */}
+          {(!isFullScreen || isSidebarOpen) && (
+            <aside
+              className={cn(
+                "flex flex-col border-r bg-muted/10 transition-all duration-200",
+                isFullScreen && !isSidebarOpen
+                  ? "hidden"
+                  : "w-full md:w-80 lg:w-96 shrink-0",
+              )}
+            >
+              {/* Mini Filter Header */}
+              <div className="border-b bg-card/60 p-3">
+                <div className="relative">
+                  <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    type="search"
+                    aria-label="Filter sidebar tickets"
+                    placeholder="Search tickets..."
+                    className="h-8 pl-8 text-xs"
+                    value={filters.query}
+                    onChange={(e) => changeFilters({ ...filters, query: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              {/* Ticket Items List */}
+              <div className="flex-1 space-y-2 overflow-y-auto p-3">
+                {tickets.isPending ? (
+                  Array.from({ length: 5 }, (_, i) => (
+                    <Skeleton key={i} className="h-20 w-full rounded-lg" />
+                  ))
+                ) : data && data.items.length > 0 ? (
+                  data.items.map((t) => (
+                    <TicketSidebarItem
+                      key={t.id}
+                      ticket={t}
+                      isSelected={t.id === selectedId}
+                      onSelect={handleSelectTicket}
+                    />
+                  ))
+                ) : (
+                  <div className="py-8 text-center text-xs text-muted-foreground">
+                    No tickets match
+                  </div>
+                )}
+              </div>
+
+              {/* Mini Pagination footer */}
+              {data && data.total > PAGE_SIZE && (
+                <div className="flex items-center justify-between border-t bg-card/40 p-2 text-xs text-muted-foreground">
+                  <span>
+                    Page {data.page} of {Math.ceil(data.total / PAGE_SIZE)}
+                  </span>
+                  <div className="flex gap-1">
+                    <Button
+                      size="icon-xs"
+                      variant="ghost"
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      &larr;
+                    </Button>
+                    <Button
+                      size="icon-xs"
+                      variant="ghost"
+                      disabled={page >= Math.ceil(data.total / PAGE_SIZE)}
+                      onClick={() => setPage((p) => p + 1)}
+                    >
+                      &rarr;
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </aside>
+          )}
+
+          {/* Ticket Detail Main Workspace */}
+          <main className="flex-1 overflow-hidden bg-background">
+            <TicketDetailView
+              key={selectedId}
+              ticketId={selectedId}
+              onClose={closeDetail}
+              isFullScreen={isFullScreen || !isSidebarOpen}
+              onToggleFullScreen={toggleFullScreen}
+            />
+          </main>
+        </div>
+      </div>
+    )
+  }
+
+  // Standard Table Dashboard view
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6">
       <PageHeader
         icon={TicketIcon}
         title="Service tickets"
-        description="The tickets your role and sites allow. Open one to request a change."
+        description="The tickets your role and sites allow. Select any ticket to view its full details, discussion, and requested changes."
       />
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -146,7 +367,7 @@ export function TicketDashboard() {
                   )}
                 >
                   <div className="overflow-hidden rounded-lg border">
-                    <TicketTable tickets={data.items} onSelect={setSelectedId} />
+                    <TicketTable tickets={data.items} onSelect={handleSelectTicket} />
                   </div>
                 </div>
               )
@@ -176,8 +397,6 @@ export function TicketDashboard() {
           </CardContent>
         </Card>
       </div>
-
-      <TicketDetailSheet ticketId={selectedId} onClose={closeDetail} />
     </div>
   )
 }

@@ -133,16 +133,22 @@ export function LiveToolList({ calls }: { calls: LiveCall[] }) {
         return (
           <li
             key={call.id}
-            className="flex animate-in items-center gap-2 duration-300 fade-in slide-in-from-left-1 motion-reduce:animate-none"
+            className={cn(
+              "flex animate-in items-center gap-2 rounded-md px-1.5 py-0.5 duration-300 fade-in slide-in-from-left-1 motion-reduce:animate-none",
+              !record && "bg-primary/5 text-primary",
+            )}
           >
             {!record ? (
-              <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-primary" />
+              <span className="relative flex size-3.5 items-center justify-center">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/40 opacity-75 motion-reduce:hidden" />
+                <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-primary" />
+              </span>
             ) : failed ? (
               <WrenchIcon className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
             ) : (
               <CheckIcon className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
             )}
-            <span className={record ? "text-muted-foreground" : "text-foreground/90"}>
+            <span className={record ? "text-muted-foreground" : "font-medium text-foreground/95"}>
               {record ? record.summary : (runningLabels[call.name] ?? "Looking up")}
             </span>
             {detail && (

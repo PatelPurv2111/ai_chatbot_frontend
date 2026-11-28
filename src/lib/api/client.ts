@@ -46,8 +46,20 @@ export class ApiError extends Error {
 
 async function errorMessage(response: Response): Promise<string> {
   try {
-    const body = (await response.json()) as { detail?: unknown }
+    const body = (await response.json()) as { detail?: unknown; message?: unknown }
     if (typeof body.detail === "string") return body.detail
+    if (typeof body.message === "string") return body.message
+    if (Array.isArray(body.detail) && body.detail.length > 0) {
+      // Standardize FastAPI / Pydantic validation error lists:
+      // e.g. [{ loc: ["body", "email"], msg: "value is not a valid email address" }]
+      const first = body.detail[0] as { loc?: unknown[]; msg?: string }
+      if (typeof first?.msg === "string") {
+        const field = Array.isArray(first.loc) && first.loc.length > 0
+          ? String(first.loc[first.loc.length - 1])
+          : null
+        return field ? `${field}: ${first.msg}` : first.msg
+      }
+    }
   } catch {
     // Non-JSON error body; fall through to the generic message.
   }
@@ -288,5 +300,9 @@ export const apiClient = {
       throw new ApiError(await errorMessage(response), response.status)
     }
     return response.json() as Promise<Readiness>
+  },
+  getDocumentFile: async (documentId: string, signal?: AbortSignal) => {
+    const url = `${apiBaseUrl}/knowledge/documents/${encodeURIComponent(documentId)}/file`
+    return (await request(url, { signal })).blob()
   },
 }

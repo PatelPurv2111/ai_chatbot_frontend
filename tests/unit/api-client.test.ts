@@ -102,6 +102,29 @@ describe("apiClient", () => {
     expect(error).toBeInstanceOf(ApiError)
     expect(error).toMatchObject({ status: 404, message: "Ticket not found" })
   })
+
+  it("formats validation error arrays into readable field messages", async () => {
+    mockFetch(
+      {
+        detail: [
+          {
+            loc: ["body", "email"],
+            msg: "value is not a valid email address",
+            type: "value_error",
+          },
+        ],
+      },
+      422,
+    )
+
+    const error = await apiClient.getTicket("INC-0").catch((caught) => caught)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({
+      status: 422,
+      message: "email: value is not a valid email address",
+    })
+  })
 })
 
 function ndjsonResponse(chunks: string[]) {
