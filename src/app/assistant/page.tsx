@@ -3,7 +3,7 @@ import { Suspense } from "react"
 
 import { AssistantWorkspace } from "@/components/assistant/assistant-workspace"
 
-export const metadata: Metadata = { title: "Assistant · AI Service Assistant" }
+export const metadata: Metadata = { title: "Assistant · ATLAS" }
 
 export default function AssistantPage() {
   // useSearchParams (the open conversation) needs a Suspense boundary.

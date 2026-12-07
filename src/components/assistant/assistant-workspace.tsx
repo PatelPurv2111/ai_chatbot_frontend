@@ -9,6 +9,7 @@ import { Composer } from "@/components/assistant/composer"
 import { ConversationList } from "@/components/assistant/conversation-list"
 import { EmptyState } from "@/components/assistant/empty-state"
 import { MessageThread, type PendingTurn } from "@/components/assistant/message-thread"
+import { BrandMark } from "@/components/brand"
 import { TicketDetailSheet } from "@/components/tickets/ticket-detail-sheet"
 import { Button } from "@/components/ui/button"
 import {
@@ -255,12 +256,21 @@ export function AssistantWorkspace() {
           )}
         </div>
 
-        <div
-          ref={scrollRef}
-          onScroll={onThreadScroll}
-          className="min-h-0 flex-1 overflow-y-auto"
-        >
-          <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 py-6 md:px-8 md:py-10">
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden select-none"
+          >
+            <div className="relative flex items-center justify-center opacity-[0.06] dark:opacity-[0.14] dark:brightness-125 dark:saturate-150">
+              <BrandMark className="size-72 md:size-88" />
+            </div>
+          </div>
+          <div
+            ref={scrollRef}
+            onScroll={onThreadScroll}
+            className="relative z-10 min-h-0 flex-1 overflow-y-auto"
+          >
+            <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 py-6 md:px-8 md:py-10">
             {showEmpty ? (
               <EmptyState name={name} tools={tools.data} onPick={ask} />
             ) : missing ? (
@@ -298,6 +308,7 @@ export function AssistantWorkspace() {
               />
             )}
           </div>
+        </div>
         </div>
 
         <div className="border-t bg-background/95 px-4 pt-3 pb-4 backdrop-blur md:px-8">

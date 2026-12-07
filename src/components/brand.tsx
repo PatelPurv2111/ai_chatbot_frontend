@@ -3,7 +3,8 @@ import Image from "next/image"
 import { cn } from "@/lib/utils"
 
 export const COMPANY_NAME = "Alterego Technology Ltd"
-export const PRODUCT_NAME = "Service Assistant"
+export const PRODUCT_NAME = "ATLAS"
+export const PRODUCT_FULL_NAME = "Alterego Technical Learning & Assistance System"
 
 // Intrinsic sizes of the files in public/brand (2x for sharp high-DPI rendering).
 const LOGO = { width: 1582, height: 504 }

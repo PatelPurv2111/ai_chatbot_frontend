@@ -18,13 +18,13 @@ import { usePathname, useRouter } from "next/navigation"
 import { type ReactNode, useEffect } from "react"
 
 import { BrandMark, COMPANY_NAME, PRODUCT_NAME } from "@/components/brand"
+import { NotificationBell } from "@/components/notifications/notification-bell"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { apiClient } from "@/lib/api/client"
 import { displayName, signOut, useSession } from "@/lib/auth/session"
 import { hasPermission, MANAGE_USERS, roleLabel } from "@/lib/roles"
 
-import { PlatformStatus } from "@/components/platform-status"
 import { Badge } from "@/components/ui/badge"
 import {
   Breadcrumb,
@@ -262,7 +262,7 @@ function AppSidebar() {
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton size="lg" render={<Link href="/" />}>
+            <SidebarMenuButton size="lg" render={<Link href="/dashboard" />}>
               <BrandMark className="size-8" />
               <div className="grid flex-1 text-left leading-tight">
                 <span className="truncate font-semibold">{PRODUCT_NAME}</span>
@@ -331,8 +331,8 @@ function Workspace({ children }: { children: ReactNode }) {
               </BreadcrumbList>
             </Breadcrumb>
             <div className="ml-auto flex items-center gap-2">
+              <NotificationBell />
               <ApprovalBadge />
-              <PlatformStatus />
             </div>
           </header>
           <div

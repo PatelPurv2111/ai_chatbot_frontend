@@ -15,6 +15,7 @@ import {
   SparklesIcon,
   TicketIcon,
   TrendingUpIcon,
+  TrophyIcon,
   UsersIcon,
 } from "lucide-react"
 import Link from "next/link"
@@ -79,6 +80,11 @@ export function OpsAnalyticsDashboard() {
     queryKey: ["all-tickets-analytics"],
     queryFn: ({ signal }) =>
       apiClient.getTickets({ page: 1, pageSize: 100 }, signal),
+  })
+
+  const changesQuery = useQuery({
+    queryKey: ["changes-analytics"],
+    queryFn: ({ signal }) => apiClient.getChanges(false, signal),
   })
 
   const rawTickets: Ticket[] = ticketsQuery.data?.items ?? []
@@ -198,6 +204,43 @@ export function OpsAnalyticsDashboard() {
       topUrgentTickets,
     }
   }, [rawTickets])
+
+  // Compute Top Solvers per team (NOC, SOC, INFRA) from applied Resolved changes
+  const topSolvers = useMemo(() => {
+    const changes = changesQuery.data?.items ?? []
+    const ticketCategory = new Map(rawTickets.map((t) => [t.id, t.category]))
+    const counts: Record<"NOC" | "SOC" | "INFRA", Record<string, number>> = {
+      NOC: {},
+      SOC: {},
+      INFRA: {},
+    }
+
+    changes.forEach((c) => {
+      if (c.action !== "set_status" || c.value !== "Resolved" || c.status !== "applied") {
+        return
+      }
+      const solver = c.created_by_name || c.created_by
+      const cat = (ticketCategory.get(c.ticket_id) ?? "").toLowerCase()
+      const team: "NOC" | "SOC" | "INFRA" = cat.includes("network")
+        ? "NOC"
+        : cat.includes("security")
+          ? "SOC"
+          : "INFRA"
+      counts[team][solver] = (counts[team][solver] || 0) + 1
+    })
+
+    const rank = (team: "NOC" | "SOC" | "INFRA") =>
+      Object.entries(counts[team])
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 5)
+
+    return {
+      NOC: rank("NOC"),
+      SOC: rank("SOC"),
+      INFRA: rank("INFRA"),
+    }
+  }, [changesQuery.data, rawTickets])
 
   if (ticketsQuery.isPending) {
     return (
@@ -371,7 +414,7 @@ export function OpsAnalyticsDashboard() {
           </CardHeader>
           <CardContent>
             <div className="h-72 w-full">
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0} initialDimension={{ width: 320, height: 288 }}>
                 <BarChart
                   data={stats.categoryBarData}
                   margin={{ top: 20, right: 30, left: 0, bottom: 5 }}
@@ -420,8 +463,16 @@ export function OpsAnalyticsDashboard() {
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col items-center justify-center">
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="relative h-64 w-full">
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                <span className="text-3xl font-extrabold tracking-tight text-foreground tabular-nums">
+                  {stats.totalTickets}
+                </span>
+                <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
+                  Total
+                </span>
+              </div>
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0} initialDimension={{ width: 320, height: 288 }}>
                 <PieChart>
                   <Pie
                     data={stats.volumeShareData}
@@ -572,6 +623,122 @@ export function OpsAnalyticsDashboard() {
           </CardContent>
         </Card>
       </div>
+
+      {/* TOP SOLVERS LEADERBOARD: NOC, SOC, INFRA */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div className="space-y-1">
+              <CardTitle className="flex items-center gap-2 text-base font-semibold">
+                <TrophyIcon className="size-4 text-amber-400" />
+                <span>Top Solvers by Team</span>
+              </CardTitle>
+              <CardDescription>
+                Engineers with the most resolved &amp; approved tickets across NOC, SOC, and INFRA
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+            {(
+              [
+                {
+                  key: "NOC",
+                  label: "NOC Team",
+                  icon: NetworkIcon,
+                  badgeClass: "bg-sky-500/10 text-sky-400",
+                  pillClass: "bg-sky-500/10 text-sky-400",
+                },
+                {
+                  key: "SOC",
+                  label: "SOC Team",
+                  icon: ShieldCheckIcon,
+                  badgeClass: "bg-rose-500/10 text-rose-400",
+                  pillClass: "bg-rose-500/10 text-rose-400",
+                },
+                {
+                  key: "INFRA",
+                  label: "INFRA Team",
+                  icon: LayersIcon,
+                  badgeClass: "bg-emerald-500/10 text-emerald-400",
+                  pillClass: "bg-emerald-500/10 text-emerald-400",
+                },
+              ] as const
+            ).map((team) => {
+              const Icon = team.icon
+              const list = topSolvers[team.key]
+              return (
+                <div
+                  key={team.key}
+                  className="rounded-xl border bg-muted/15 p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold",
+                        team.badgeClass,
+                      )}
+                    >
+                      <Icon className="size-3.5" />
+                      {team.label}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {list.length} {list.length === 1 ? "solver" : "solvers"}
+                    </span>
+                  </div>
+
+                  {list.length === 0 ? (
+                    <p className="py-4 text-center text-xs text-muted-foreground">
+                      No resolved changes recorded yet.
+                    </p>
+                  ) : (
+                    <ol className="space-y-2">
+                      {list.map((solver, idx) => (
+                        <li
+                          key={solver.name}
+                          className="flex items-center justify-between gap-2 rounded-lg border bg-card/70 px-3 py-2 text-xs"
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span
+                              className={cn(
+                                "flex size-5 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-bold",
+                                idx === 0
+                                  ? "bg-amber-500/20 text-amber-400"
+                                  : idx === 1
+                                    ? "bg-slate-400/20 text-slate-300"
+                                    : idx === 2
+                                      ? "bg-orange-500/20 text-orange-400"
+                                      : "text-muted-foreground",
+                              )}
+                            >
+                              #{idx + 1}
+                            </span>
+                            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-foreground">
+                              {solver.name.charAt(0).toUpperCase()}
+                            </span>
+                            <span className="truncate font-medium text-foreground">
+                              {solver.name}
+                            </span>
+                          </div>
+                          <span
+                            className={cn(
+                              "shrink-0 rounded-full px-2 py-0.5 font-semibold tabular-nums",
+                              team.pillClass,
+                            )}
+                          >
+                            {solver.count} solved
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </CardContent>
+      </Card>
     </div>
   )
 }

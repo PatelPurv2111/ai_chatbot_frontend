@@ -5,9 +5,9 @@ import type { ChatToolList } from "@/lib/api/types"
 // Written against the development tickets and sample documents.
 const starters = [
   { kind: "Ticket", question: "What's the latest on INC-1035?" },
-  { kind: "Alarm", question: "What should I do when LNK-DOWN-17 shows on the uplink?" },
+  { kind: "Ports", question: "What ports are used for RADIUS Disconnect in FortiOS 8.0.0?" },
   { kind: "Queue", question: "Which critical tickets are still open?" },
-  { kind: "Policy", question: "Who has to approve a firewall change?" },
+  { kind: "Firewall", question: "Which ports are used for OFTP and FortiPortal API in FortiOS 8.0.0?" },
 ]
 
 export function EmptyState({

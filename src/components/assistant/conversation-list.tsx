@@ -67,16 +67,14 @@ export function ConversationList({
   onDelete: (id: string) => Promise<void>
 }) {
   const [pendingDelete, setPendingDelete] = useState<ChatSession | null>(null)
-  const [deleting, setDeleting] = useState(false)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
 
-  async function confirmDelete() {
-    if (!pendingDelete) return
-    setDeleting(true)
+  async function handleDelete(sessionId: string) {
+    setDeletingId(sessionId)
     try {
-      await onDelete(pendingDelete.id)
-      setPendingDelete(null)
+      await onDelete(sessionId)
     } finally {
-      setDeleting(false)
+      setDeletingId(null)
     }
   }
 
@@ -138,15 +136,15 @@ export function ConversationList({
                           {when(session.updated_at)}
                         </span>
                       </button>
-                      <Button
-                        size="icon-xs"
-                        variant="ghost"
+                      <button
+                        type="button"
                         aria-label={`Delete “${session.title}”`}
-                        onClick={() => setPendingDelete(session)}
-                        className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground opacity-0 group-hover/item:opacity-100 hover:text-destructive focus-visible:opacity-100"
+                        disabled={deletingId === session.id}
+                        onClick={() => handleDelete(session.id)}
+                        className="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive disabled:opacity-50"
                       >
-                        <Trash2Icon />
-                      </Button>
+                        <Trash2Icon className="size-3.5" />
+                      </button>
                     </li>
                   )
                 })}
@@ -155,31 +153,6 @@ export function ConversationList({
           ))
         )}
       </nav>
-
-      <AlertDialog
-        open={pendingDelete !== null}
-        onOpenChange={(open) => !open && !deleting && setPendingDelete(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete this conversation?</AlertDialogTitle>
-            <AlertDialogDescription>
-              “{pendingDelete?.title}” and its answers will be removed from your history.
-              The audit log of what was looked up is kept.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>Keep it</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={deleting}
-              onClick={confirmDelete}
-            >
-              {deleting ? "Deleting…" : "Delete"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   )
 }

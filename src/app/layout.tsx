@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 })
 
 export const metadata: Metadata = {
-  title: "AI Service Assistant",
+  title: "ATLAS · Alterego Technical Learning & Assistance System",
   description: "Controlled AI assistance for service operations.",
 }
 

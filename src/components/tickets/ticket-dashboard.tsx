@@ -284,9 +284,7 @@ export function TicketDashboard() {
             <TicketDetailView
               key={selectedId}
               ticketId={selectedId}
-              onClose={closeDetail}
               isFullScreen={isFullScreen || !isSidebarOpen}
-              onToggleFullScreen={toggleFullScreen}
             />
           </main>
         </div>

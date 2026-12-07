@@ -1,17 +1,21 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
-import Link from "next/link"
 import {
   AlertCircleIcon,
   ArrowLeftIcon,
-  ChevronRightIcon,
+  ClockIcon,
   ExternalLinkIcon,
+  HistoryIcon,
+  MapPinIcon,
   Maximize2Icon,
   Minimize2Icon,
   MessageSquareIcon,
+  PencilLineIcon,
+  UserIcon,
   XIcon,
 } from "lucide-react"
+import Link from "next/link"
 import { type ReactNode, useState } from "react"
 
 import { AccessBadge } from "@/components/access-badge"
@@ -19,13 +23,13 @@ import { TicketChanges } from "@/components/changes/ticket-changes"
 import { SimilarIncidents } from "@/components/tickets/similar-incidents"
 import { PriorityBadge, StatusBadge } from "@/components/tickets/ticket-badges"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import {
   Sheet,
   SheetContent,
 } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { apiClient } from "@/lib/api/client"
 import { formatDateTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -165,19 +169,24 @@ export function TicketDetailContent({
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-background">
-      {/* Top Header Bar */}
-      <div className="border-b px-6 py-4">
+      {/* Compact Header Bar */}
+      <div className="border-b bg-card/40 px-6 py-4">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 space-y-1.5">
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-xs font-semibold tracking-wider text-muted-foreground uppercase">
                 {data.id}
               </span>
-              <span className="text-muted-foreground">•</span>
+              <span className="text-muted-foreground/40">•</span>
               <StatusBadge status={data.status} />
               <PriorityBadge priority={data.priority} />
+              <span className="text-muted-foreground/40">•</span>
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                {data.category}
+                <CategoryAccess category={data.category} />
+              </span>
             </div>
-            <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+            <h1 className="text-xl font-bold tracking-tight text-foreground">
               {data.subject}
             </h1>
           </div>
@@ -225,72 +234,75 @@ export function TicketDetailContent({
             )}
           </div>
         </div>
-      </div>
 
-      {/* Main Body Layout */}
-      <div className="flex-1 overflow-y-auto px-6 py-6">
-        <div className={cn("space-y-6", isFullScreen ? "mx-auto max-w-5xl" : "max-w-none")}>
-          {/* Summary / Description */}
-          <div className="rounded-xl border bg-muted/20 p-4">
-            <h3 className="mb-1 text-xs font-medium text-muted-foreground uppercase tracking-wider">
-              Summary
-            </h3>
-            <p className="text-sm leading-relaxed text-foreground">{data.summary}</p>
-          </div>
-
-          {/* Ticket Metadata Grid */}
-          <Card className="shadow-none">
-            <CardHeader className="py-3 pb-2">
-              <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                Attributes & Assignment
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-2">
-              <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 md:grid-cols-5">
-                <Field
-                  label="Category"
-                  value={
-                    <span className="inline-flex flex-wrap items-center gap-1.5">
-                      {data.category}
-                      <CategoryAccess category={data.category} />
-                    </span>
-                  }
-                />
-                <Field label="Requester" value={data.requester} />
-                <Field label="Customer" value={data.customer_id} />
-                <Field label="Site" value={data.site_id} />
-                <Field label="Last updated" value={formatDateTime(data.updated_at)} />
-              </dl>
-            </CardContent>
-          </Card>
-
-          {/* Side-by-side or stacked activity: Changes & Comments */}
-          <div className={cn("grid gap-6", isFullScreen ? "lg:grid-cols-2" : "grid-cols-1")}>
-            {/* Comments Stream */}
-            <div className="space-y-3">
-              <div className="flex items-center gap-2">
-                <MessageSquareIcon className="size-4 text-primary" />
-                <h3 className="text-sm font-semibold tracking-tight text-foreground">
-                  Comments & Discussion
-                </h3>
-              </div>
-              <Comments ticketId={data.id} />
-            </div>
-
-            {/* Requested Changes & Approvals */}
-            <div className="space-y-3">
-              <TicketChanges ticket={data} />
-            </div>
-          </div>
-
-          <Separator className="my-2" />
-
-          {/* AI Similar Incidents / Historical Intelligence */}
-          <div className="rounded-xl border bg-card p-5">
-            <SimilarIncidents ticketId={data.id} onOpen={onOpen} />
-          </div>
+        {/* Compact Metadata Strip */}
+        <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <UserIcon className="size-3.5" />
+            <span className="font-medium text-foreground">{data.requester}</span>
+          </span>
+          <span>
+            Customer: <span className="font-medium text-foreground">{data.customer_id}</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <MapPinIcon className="size-3.5" />
+            <span className="font-medium text-foreground">{data.site_id}</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 tabular-nums">
+            <ClockIcon className="size-3.5" />
+            <span>Updated {formatDateTime(data.updated_at)}</span>
+          </span>
         </div>
       </div>
+
+      {/* Tabbed Engineer Workspace */}
+      <Tabs defaultValue="overview" className="flex flex-1 flex-col overflow-hidden">
+        <div className="border-b bg-muted/20 px-6">
+          <TabsList variant="line" className="h-10 gap-2">
+            <TabsTrigger value="overview" className="gap-1.5 text-xs font-medium">
+              <MessageSquareIcon className="size-3.5" />
+              Overview & Discussion
+            </TabsTrigger>
+            <TabsTrigger value="changes" className="gap-1.5 text-xs font-medium">
+              <PencilLineIcon className="size-3.5" />
+              Changes & Approvals
+            </TabsTrigger>
+            <TabsTrigger value="similar" className="gap-1.5 text-xs font-medium">
+              <HistoryIcon className="size-3.5" />
+              Seen Before
+            </TabsTrigger>
+          </TabsList>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-6 py-5">
+          <div className={cn(isFullScreen ? "mx-auto max-w-4xl" : "max-w-none")}>
+            <TabsContent value="overview" className="mt-0 space-y-6">
+              <div className="rounded-xl border bg-muted/20 p-4">
+                <h3 className="mb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                  Summary
+                </h3>
+                <p className="text-sm leading-relaxed text-foreground">{data.summary}</p>
+              </div>
+
+              <div className="space-y-3">
+                <h3 className="flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground">
+                  <MessageSquareIcon className="size-4 text-primary" />
+                  Comments & Discussion
+                </h3>
+                <Comments ticketId={data.id} />
+              </div>
+            </TabsContent>
+
+            <TabsContent value="changes" className="mt-0">
+              <TicketChanges ticket={data} />
+            </TabsContent>
+
+            <TabsContent value="similar" className="mt-0">
+              <SimilarIncidents ticketId={data.id} onOpen={onOpen} />
+            </TabsContent>
+          </div>
+        </div>
+      </Tabs>
     </div>
   )
 }
