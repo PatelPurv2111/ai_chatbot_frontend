@@ -200,6 +200,18 @@ export const apiClient = {
   resetUserPassword: (userId: string, password: string) =>
     postJson<Account>(`${userUrl(userId)}/password`, { password }),
   unlockUser: (userId: string) => postJson<Account>(`${userUrl(userId)}/unlock`, {}),
+  getUserAssignedTickets: (userId: string, signal?: AbortSignal) =>
+    getJson<{
+      ticket_ids: string[]
+      reassign_targets: Array<{ id: string; display_name: string; role: string }>
+    }>(`${userUrl(userId)}/assigned-tickets`, signal),
+  deleteUser: async (userId: string, reassignTo?: string, reason?: string) => {
+    const params = new URLSearchParams()
+    if (reassignTo) params.set("reassign_to", reassignTo)
+    if (reason) params.set("reason", reason)
+    const qs = params.toString()
+    await request(qs ? `${userUrl(userId)}?${qs}` : userUrl(userId), { method: "DELETE" })
+  },
   getLiveHealth: (signal?: AbortSignal) =>
     getJson<HealthStatus>(`${apiOrigin}/health/live`, signal),
   getReadyHealth: (signal?: AbortSignal) =>

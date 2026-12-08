@@ -10,6 +10,7 @@ import {
   PencilIcon,
   SearchIcon,
   ShieldOffIcon,
+  Trash2Icon,
   UserCheckIcon,
   UserPlusIcon,
   UsersIcon,
@@ -41,6 +42,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { RoleMatrix } from "@/components/users/role-matrix"
 import { ResetPasswordDialog, UserDialog } from "@/components/users/user-dialog"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { apiClient } from "@/lib/api/client"
 import type { Account } from "@/lib/api/types"
 import { formatDateTime } from "@/lib/format"
@@ -140,6 +149,7 @@ export function UsersWorkspace() {
     staleTime: 5 * 60_000,
   })
   const manager = hasPermission(me.data, MANAGE_USERS)
+  const isManagingDirector = me.data?.roles.includes("managing_director") ?? false
   const users = useQuery({
     queryKey: ["users"],
     queryFn: ({ signal }) => apiClient.getUsers(signal),
@@ -155,10 +165,30 @@ export function UsersWorkspace() {
   // ``undefined`` = closed, ``null`` = creating, an account = editing it.
   const [editing, setEditing] = useState<Account | null | undefined>(undefined)
   const [resetting, setResetting] = useState<Account | null>(null)
+  const [deleting, setDeleting] = useState<Account | null>(null)
+  const [reassignTo, setReassignTo] = useState("")
+  const [reassignReason, setReassignReason] = useState("")
+
+  const assignedTickets = useQuery({
+    queryKey: ["user-assigned-tickets", deleting?.id],
+    queryFn: ({ signal }) => apiClient.getUserAssignedTickets(deleting!.id, signal),
+    enabled: deleting !== null,
+  })
 
   const unlock = useMutation({
     mutationFn: (account: Account) => apiClient.unlockUser(account.id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["users"] }),
+  })
+
+  const removeUser = useMutation({
+    mutationFn: (account: Account) =>
+      apiClient.deleteUser(account.id, reassignTo || undefined, reassignReason || undefined),
+    onSuccess: () => {
+      setDeleting(null)
+      setReassignTo("")
+      setReassignReason("")
+      queryClient.invalidateQueries({ queryKey: ["users"] })
+    },
   })
 
   const items = useMemo(() => users.data?.items ?? [], [users.data])
@@ -379,6 +409,14 @@ export function UsersWorkspace() {
                                 disabled={!catalog.data}
                                 onClick={() => setEditing(account)}
                               />
+                              {isManagingDirector && account.id !== me.data?.subject && (
+                                <RowAction
+                                  label={`Delete ${account.display_name}`}
+                                  icon={Trash2Icon}
+                                  disabled={removeUser.isPending}
+                                  onClick={() => setDeleting(account)}
+                                />
+                              )}
                             </div>
                           </TableCell>
                         </TableRow>
@@ -432,6 +470,86 @@ export function UsersWorkspace() {
         minLength={grants?.password_min_length ?? 8}
         onOpenChange={(open) => !open && setResetting(null)}
       />
+
+      <Dialog
+        open={deleting !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleting(null)
+            removeUser.reset()
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete user</DialogTitle>
+            <DialogDescription>
+              Permanently delete{" "}
+              <span className="font-medium text-foreground">{deleting?.display_name}</span> (
+              {deleting?.email})? This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          {assignedTickets.data && assignedTickets.data.ticket_ids.length > 0 && (
+            <div className="space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
+              <p className="font-medium text-amber-900 dark:text-amber-200">
+                Assigned to {assignedTickets.data.ticket_ids.length} ticket(s):{" "}
+                {assignedTickets.data.ticket_ids.join(", ")}. Reassign before deleting:
+              </p>
+              <select
+                value={reassignTo}
+                onChange={(e) => setReassignTo(e.target.value)}
+                className="w-full rounded-md border bg-background px-2.5 py-1.5 text-sm outline-none"
+              >
+                <option value="">Select a team member</option>
+                {assignedTickets.data.reassign_targets.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.display_name} ({roleLabel(u.role)})
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={reassignReason}
+                onChange={(e) => setReassignReason(e.target.value)}
+                placeholder="Reason for reassignment"
+                className="w-full rounded-md border bg-background px-2.5 py-1.5 text-sm outline-none"
+              />
+            </div>
+          )}
+          {removeUser.isError && (
+            <p className="text-sm text-destructive">
+              {removeUser.error instanceof Error
+                ? removeUser.error.message
+                : "Failed to delete user."}
+            </p>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={removeUser.isPending}
+              onClick={() => {
+                setDeleting(null)
+                removeUser.reset()
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={
+                removeUser.isPending ||
+                !deleting ||
+                ((assignedTickets.data?.ticket_ids.length ?? 0) > 0 && !reassignTo)
+              }
+              onClick={() => deleting && removeUser.mutate(deleting)}
+            >
+              {removeUser.isPending ? "Deleting..." : "Delete user"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

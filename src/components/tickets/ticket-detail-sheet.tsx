@@ -12,6 +12,7 @@ import {
   Minimize2Icon,
   MessageSquareIcon,
   PencilLineIcon,
+  SparklesIcon,
   UserIcon,
   XIcon,
 } from "lucide-react"
@@ -193,6 +194,14 @@ export function TicketDetailContent({
 
           <div className="flex shrink-0 items-center gap-1.5">
             <Link
+              href={`/assistant?ask=${encodeURIComponent(`Summarize ticket ${data.id} (${data.subject}) and suggest next steps`)}`}
+              className="hidden items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium hover:bg-muted/80 sm:inline-flex"
+              title="Ask Assistant about this ticket"
+            >
+              <SparklesIcon className="size-3.5" />
+              <span>Ask Assistant</span>
+            </Link>
+            <Link
               href={`/tickets/${encodeURIComponent(data.id)}`}
               className="hidden items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium hover:bg-muted/80 sm:inline-flex"
               title="Open full page view"
@@ -313,11 +322,13 @@ export function TicketDetailView({
   onClose,
   isFullScreen = false,
   onToggleFullScreen,
+  onTransfer,
 }: {
   ticketId: string
   onClose?: () => void
   isFullScreen?: boolean
   onToggleFullScreen?: () => void
+  onTransfer?: () => void
 }) {
   const [trail, setTrail] = useState<string[]>([ticketId])
   const current = trail[trail.length - 1]
