@@ -15,10 +15,11 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { type ReactNode, useEffect } from "react"
+import { type ReactNode, useEffect, useState } from "react"
 
 import { BrandMark, COMPANY_NAME, PRODUCT_NAME } from "@/components/brand"
 import { NotificationBell } from "@/components/notifications/notification-bell"
+import { ThemeMenu } from "@/components/theme-menu"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { apiClient } from "@/lib/api/client"
@@ -302,11 +303,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 function Workspace({ children }: { children: ReactNode }) {
+  const [openAction, setOpenAction] = useState<"theme" | "notifications" | null>(null)
+  function changeAction(action: "theme" | "notifications", open: boolean) {
+    setOpenAction((current) => (open ? action : current === action ? null : current))
+  }
   const pathname = usePathname()
   const current =
     [...workspaceLinks, ...adminLinks, ...accountLinks].find(
       (link) => link.href !== "/" && pathname.startsWith(link.href),
-    ) ?? workspaceLinks.find((link) => link.href === "/") ?? workspaceLinks[0]
+    ) ??
+    workspaceLinks.find((link) => link.href === "/") ??
+    workspaceLinks[0]
 
   return (
     <TooltipProvider>
@@ -323,15 +330,22 @@ function Workspace({ children }: { children: ReactNode }) {
               orientation="vertical"
               className="mr-2 data-vertical:h-4 data-vertical:self-center"
             />
-            <Breadcrumb>
-              <BreadcrumbList>
+            <Breadcrumb className="min-w-0">
+              <BreadcrumbList className="flex-nowrap">
                 <BreadcrumbItem>
-                  <BreadcrumbPage>{current.label}</BreadcrumbPage>
+                  <BreadcrumbPage className="truncate">{current.label}</BreadcrumbPage>
                 </BreadcrumbItem>
               </BreadcrumbList>
             </Breadcrumb>
-            <div className="ml-auto flex items-center gap-2">
-              <NotificationBell />
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              <ThemeMenu
+                open={openAction === "theme"}
+                onOpenChange={(open) => changeAction("theme", open)}
+              />
+              <NotificationBell
+                open={openAction === "notifications"}
+                onOpenChange={(open) => changeAction("notifications", open)}
+              />
               <ApprovalBadge />
             </div>
           </header>

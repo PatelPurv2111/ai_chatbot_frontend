@@ -1,16 +1,8 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
-import {
-  AlertCircleIcon,
-  LockIcon,
-  MonitorIcon,
-  MoonIcon,
-  SunIcon,
-  type LucideIcon,
-} from "lucide-react"
-import { useTheme } from "next-themes"
-import { type ReactNode, useSyncExternalStore } from "react"
+import { AlertCircleIcon, LockIcon } from "lucide-react"
+import { type ReactNode } from "react"
 
 import { AccessBadge } from "@/components/access-badge"
 import { ClassificationBadge } from "@/components/knowledge/classification-badge"
@@ -247,57 +239,13 @@ function SystemStatus() {
   )
 }
 
-const themes: { value: string; label: string; icon: LucideIcon }[] = [
-  { value: "light", label: "Light", icon: SunIcon },
-  { value: "dark", label: "Dark", icon: MoonIcon },
-  { value: "system", label: "Match system", icon: MonitorIcon },
-]
-
-const subscribe = () => () => {}
-
-function Appearance() {
-  const { theme, setTheme } = useTheme()
-  // The stored theme is only known in the browser; avoid a hydration mismatch.
-  const mounted = useSyncExternalStore(
-    subscribe,
-    () => true,
-    () => false,
-  )
-
-  return (
-    <div role="radiogroup" aria-label="Theme" className="inline-flex flex-wrap gap-2">
-      {themes.map(({ value, label, icon: Icon }) => {
-        const selected = mounted && theme === value
-        return (
-          <button
-            key={value}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            onClick={() => setTheme(value)}
-            className={cn(
-              "inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm transition-colors",
-              selected
-                ? "border-primary/50 bg-primary/[0.07] font-medium text-foreground"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground",
-            )}
-          >
-            <Icon className="size-4" />
-            {label}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
 export function SettingsView() {
   return (
     <div className="mx-auto w-full max-w-5xl">
       <header className="space-y-1 pb-2">
         <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Settings</h1>
         <p className="text-sm text-muted-foreground">
-          Your access, the assistant’s limits and how the workspace looks.
+          Your access, the assistant’s limits and service availability.
         </p>
       </header>
 
@@ -319,9 +267,6 @@ export function SettingsView() {
         description="Services the workspace depends on. Checked every 30 seconds."
       >
         <SystemStatus />
-      </Section>
-      <Section title="Appearance" description="Stored in this browser only.">
-        <Appearance />
       </Section>
     </div>
   )

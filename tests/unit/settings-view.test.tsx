@@ -115,16 +115,9 @@ describe("SettingsView", () => {
     expect(screen.getByText("Database").closest("li")).toHaveTextContent("Working")
   })
 
-  it("switches the theme", async () => {
-    const user = userEvent.setup()
+  it("keeps theme selection in the navbar rather than duplicating it in Settings", () => {
     renderSettings()
-
-    await user.click(screen.getByRole("radio", { name: "Dark" }))
-
-    expect(screen.getByRole("radio", { name: "Dark" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    )
-    expect(document.documentElement).toHaveClass("dark")
+    expect(screen.queryByRole("radiogroup", { name: "Theme" })).not.toBeInTheDocument()
+    expect(screen.queryByText("Appearance")).not.toBeInTheDocument()
   })
 })
