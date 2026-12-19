@@ -56,12 +56,12 @@ function Question({
   optimistic?: boolean
 }) {
   return (
-    <div className={cn("flex gap-3", optimistic && "animate-in fade-in duration-200")}>
+    <div className={cn("flex gap-3", optimistic && "animate-in duration-200 fade-in")}>
       <UserMark initial={initial} />
       <div className="min-w-0 flex-1 pt-0.5">
         <p
           className={cn(
-            "text-[0.95rem] leading-6 font-medium whitespace-pre-wrap text-foreground",
+            "text-[0.95rem] leading-6 font-medium [overflow-wrap:anywhere] whitespace-pre-wrap text-foreground",
             optimistic && "opacity-95",
           )}
         >
@@ -150,6 +150,7 @@ const Answer = memo(function Answer({
 })
 
 export type PendingTurn = {
+  networkComplete?: boolean
   question: string
   startedAt: number
   error?: string
@@ -205,6 +206,7 @@ function StreamingAnswer({
       {pending.text && (
         <AnswerText
           content={pending.text}
+          animateStructured
           citations={citations}
           tickets={tickets}
           onCite={() => {}}
@@ -255,7 +257,7 @@ export function MessageThread({
                 content={pending.question}
                 at={pending.startedAt}
                 initial={initial}
-                optimistic
+                optimistic={!pending.networkComplete}
               />
             </li>
             <li className="flex gap-3">

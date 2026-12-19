@@ -42,10 +42,12 @@ type ComposerProps = {
   onSubmit: () => void
   onStop: () => void
   busy: boolean
+  revealing?: boolean
+  onReveal?: () => void
 }
 
 export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function Composer(
-  { value, onChange, onSubmit, onStop, busy },
+  { value, onChange, onSubmit, onStop, busy, revealing, onReveal },
   ref,
 ) {
   const canSend = !busy && value.trim().length > 0
@@ -53,7 +55,8 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [dismissedQuery, setDismissedQuery] = useState<string | null>(null)
 
-  const slashQuery = value.startsWith("/") && !value.includes(" ") ? value.toLowerCase() : null
+  const slashQuery =
+    value.startsWith("/") && !value.includes(" ") ? value.toLowerCase() : null
   const matchingCommands = useMemo(() => {
     if (!slashQuery || dismissedQuery === slashQuery) return []
     return SLASH_COMMANDS.filter(
@@ -64,7 +67,9 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
   }, [slashQuery, dismissedQuery])
 
   const showCommands = matchingCommands.length > 0
-  const activeIndex = showCommands ? Math.min(selectedIndex, matchingCommands.length - 1) : 0
+  const activeIndex = showCommands
+    ? Math.min(selectedIndex, matchingCommands.length - 1)
+    : 0
 
   function applyCommand(prompt: string) {
     onChange(prompt)
@@ -86,7 +91,9 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
       }
       if (event.key === "ArrowUp") {
         event.preventDefault()
-        setSelectedIndex((prev) => (prev - 1 + matchingCommands.length) % matchingCommands.length)
+        setSelectedIndex(
+          (prev) => (prev - 1 + matchingCommands.length) % matchingCommands.length,
+        )
         return
       }
       if (event.key === "Escape") {
@@ -94,7 +101,11 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
         setDismissedQuery(slashQuery)
         return
       }
-      if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey && !event.nativeEvent.isComposing) {
+      if (
+        (event.key === "Enter" || event.key === "Tab") &&
+        !event.shiftKey &&
+        !event.nativeEvent.isComposing
+      ) {
         event.preventDefault()
         applyCommand(matchingCommands[activeIndex].prompt)
         return
@@ -136,9 +147,7 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
                   : "hover:bg-accent/60",
               )}
             >
-              <span className="font-mono font-medium">
-                {item.command}
-              </span>
+              <span className="font-mono font-medium">{item.command}</span>
               <span className="truncate text-muted-foreground">{item.label}</span>
             </button>
           ))}
@@ -157,7 +166,7 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
         onKeyDown={onKeyDown}
         aria-describedby="composer-hint"
         placeholder="Ask about a ticket, an alarm or a procedure"
-        className="block field-sizing-content max-h-48 min-h-[3.25rem] w-full resize-none bg-transparent px-3.5 pt-3.5 pb-1 text-[0.94rem] leading-6 outline-none placeholder:text-muted-foreground/80"
+        className="block field-sizing-content max-h-48 min-h-[3.25rem] w-full max-w-full min-w-0 resize-none bg-transparent px-3.5 pt-3.5 pb-1 text-[0.94rem] leading-6 [overflow-wrap:anywhere] outline-none placeholder:text-muted-foreground/80"
       />
       <div className="flex items-center gap-3 px-2.5 pb-2.5">
         <p id="composer-hint" className="hidden text-xs text-muted-foreground sm:block">
@@ -178,7 +187,12 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
             <span className="sr-only"> characters used</span>
           </p>
         )}
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+          {revealing && !busy && (
+            <Button type="button" size="sm" variant="outline" onClick={onReveal}>
+              Show full answer
+            </Button>
+          )}
           {busy ? (
             <Button type="button" size="sm" variant="outline" onClick={onStop}>
               <SquareIcon data-icon="inline-start" className="fill-current" />
