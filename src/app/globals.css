@@ -133,9 +133,23 @@
   body {
     @apply bg-background text-foreground;
   }
+  html,
+  body {
+    /* The fixed navigation must share the viewport with the document, even
+       during horizontal touchpad gestures. Wide content scrolls locally. */
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+  }
   html {
     @apply font-sans;
   }
+}
+
+/* Edge adds its own reveal button only after typing/focusing a password.
+   Keep one stable, accessible custom control in every password state. */
+input[data-password-input]::-ms-reveal,
+input[data-password-input]::-ms-clear {
+  display: none;
 }
 
 /* Assistant "working" indicator: signal bars rising in turn. */
