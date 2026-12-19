@@ -45,6 +45,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { apiClient } from "@/lib/api/client"
 import { formatDateTime } from "@/lib/format"
 import type { Ticket } from "@/lib/api/types"
@@ -74,7 +75,7 @@ function TicketSidebarItem({
       type="button"
       onClick={() => onSelect(ticket.id)}
       className={cn(
-        "group w-full rounded-lg border p-3 text-left transition-all hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "group w-full rounded-lg border p-3 text-left transition-all hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
         isSelected
           ? "border-primary/50 bg-primary/5 shadow-xs"
           : "border-border/60 bg-card/60 hover:border-border",
@@ -103,8 +104,10 @@ export function TicketDashboard() {
   const [filters, setFilters] = useState<TicketFilterState>(emptyFilters)
   const [page, setPage] = useState(1)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [isFullScreen, setIsFullScreen] = useState(false)
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true)
+  const [layout, setLayout] = useState<"split" | "detail" | "list">("split")
+  const isMobile = useIsMobile()
+  const showList = isMobile ? layout === "list" : layout !== "detail"
+  const showDetail = !isMobile || layout !== "list"
   const debouncedQuery = useDebouncedValue(filters.query.trim(), 300)
 
   const ticketQuery = {
@@ -128,16 +131,20 @@ export function TicketDashboard() {
 
   const closeDetail = useCallback(() => {
     setSelectedId(null)
-    setIsFullScreen(false)
+    setLayout("split")
   }, [])
 
-  const handleSelectTicket = useCallback((id: string) => {
-    setSelectedId(id)
-  }, [])
+  const handleSelectTicket = useCallback(
+    (id: string) => {
+      setSelectedId(id)
+      if (isMobile) setLayout("detail")
+    },
+    [isMobile],
+  )
 
   const toggleFullScreen = useCallback(() => {
-    setIsFullScreen((prev) => !prev)
-  }, [])
+    setLayout(showList ? "detail" : "split")
+  }, [showList])
 
   const data = tickets.data
   const counts = data?.status_counts ?? {}
@@ -147,8 +154,8 @@ export function TicketDashboard() {
     return (
       <div className="flex h-[calc(100vh-5rem)] flex-col overflow-hidden rounded-xl border bg-background shadow-sm">
         {/* Top Control Bar */}
-        <div className="flex h-13 shrink-0 items-center justify-between border-b bg-muted/30 px-4">
-          <div className="flex items-center gap-2">
+        <div className="flex min-h-13 shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Button
               variant="ghost"
               size="sm"
@@ -162,11 +169,11 @@ export function TicketDashboard() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setIsSidebarOpen((prev) => !prev)}
+              onClick={() => setLayout(showList ? "detail" : isMobile ? "list" : "split")}
               className="h-8 gap-1.5 text-xs"
             >
               <SlidersHorizontalIcon className="size-3.5" />
-              <span>{isSidebarOpen ? "Hide Ticket List" : "Show Ticket List"}</span>
+              <span>{showList ? "Hide Ticket List" : "Show Ticket List"}</span>
             </Button>
           </div>
 
@@ -175,9 +182,9 @@ export function TicketDashboard() {
               variant="outline"
               size="sm"
               onClick={toggleFullScreen}
-              className="h-8 gap-1.5 text-xs"
+              className="hidden h-8 gap-1.5 text-xs md:inline-flex"
             >
-              {isFullScreen ? (
+              {!showList ? (
                 <>
                   <Minimize2Icon className="size-3.5" />
                   <span>Split view</span>
@@ -204,14 +211,10 @@ export function TicketDashboard() {
         {/* Master Detail Panels */}
         <div className="flex flex-1 overflow-hidden">
           {/* Ticket List Sidebar */}
-          {(!isFullScreen || isSidebarOpen) && (
+          {showList && (
             <aside
-              className={cn(
-                "flex flex-col border-r bg-muted/10 transition-all duration-200",
-                isFullScreen && !isSidebarOpen
-                  ? "hidden"
-                  : "w-full md:w-80 lg:w-96 shrink-0",
-              )}
+              aria-label="Ticket list"
+              className="flex w-full shrink-0 flex-col border-r bg-muted/10 md:w-80 lg:w-96"
             >
               {/* Mini Filter Header */}
               <div className="border-b bg-card/60 p-3">
@@ -260,6 +263,7 @@ export function TicketDashboard() {
                     <Button
                       size="icon-xs"
                       variant="ghost"
+                      aria-label="Previous ticket list page"
                       disabled={page <= 1}
                       onClick={() => setPage((p) => Math.max(1, p - 1))}
                     >
@@ -268,6 +272,7 @@ export function TicketDashboard() {
                     <Button
                       size="icon-xs"
                       variant="ghost"
+                      aria-label="Next ticket list page"
                       disabled={page >= Math.ceil(data.total / PAGE_SIZE)}
                       onClick={() => setPage((p) => p + 1)}
                     >
@@ -280,11 +285,14 @@ export function TicketDashboard() {
           )}
 
           {/* Ticket Detail Main Workspace */}
-          <main className="flex-1 overflow-hidden bg-background">
+          <main
+            hidden={!showDetail}
+            className="min-w-0 flex-1 overflow-hidden bg-background"
+          >
             <TicketDetailView
               key={selectedId}
               ticketId={selectedId}
-              isFullScreen={isFullScreen || !isSidebarOpen}
+              isFullScreen={!showList}
             />
           </main>
         </div>

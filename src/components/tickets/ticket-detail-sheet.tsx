@@ -25,10 +25,7 @@ import { SimilarIncidents } from "@/components/tickets/similar-incidents"
 import { PriorityBadge, StatusBadge } from "@/components/tickets/ticket-badges"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
-import {
-  Sheet,
-  SheetContent,
-} from "@/components/ui/sheet"
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { apiClient } from "@/lib/api/client"
@@ -94,7 +91,9 @@ export function Comments({ ticketId }: { ticketId: string }) {
           className="rounded-lg border bg-muted/30 p-3.5 transition-colors hover:bg-muted/50"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-semibold text-foreground">{comment.author}</span>
+            <span className="text-sm font-semibold text-foreground">
+              {comment.author}
+            </span>
             <time
               className="text-xs text-muted-foreground tabular-nums"
               dateTime={comment.created_at}
@@ -102,7 +101,9 @@ export function Comments({ ticketId }: { ticketId: string }) {
               {formatDateTime(comment.created_at)}
             </time>
           </div>
-          <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{comment.body}</p>
+          <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+            {comment.body}
+          </p>
         </li>
       ))}
     </ol>
@@ -251,7 +252,8 @@ export function TicketDetailContent({
             <span className="font-medium text-foreground">{data.requester}</span>
           </span>
           <span>
-            Customer: <span className="font-medium text-foreground">{data.customer_id}</span>
+            Customer:{" "}
+            <span className="font-medium text-foreground">{data.customer_id}</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
             <MapPinIcon className="size-3.5" />
@@ -369,14 +371,14 @@ export function TicketDetailSheet({
 }) {
   return (
     <Sheet open={ticketId !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="w-full p-0 sm:max-w-2xl">
-        {ticketId && (
-          <TicketDetailView
-            key={ticketId}
-            ticketId={ticketId}
-            onClose={onClose}
-          />
-        )}
+      <SheetContent className="p-0 pt-10" style={{ width: "100%", maxWidth: "42rem" }}>
+        <div className="sr-only">
+          <SheetTitle>Ticket {ticketId}</SheetTitle>
+          <SheetDescription>
+            Ticket details, discussion and requested changes.
+          </SheetDescription>
+        </div>
+        {ticketId && <TicketDetailView key={ticketId} ticketId={ticketId} />}
       </SheetContent>
     </Sheet>
   )
