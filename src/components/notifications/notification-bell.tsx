@@ -3,7 +3,13 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { BellIcon, CheckCircle2Icon, XIcon } from "lucide-react"
 import Link from "next/link"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover"
 
 import { currentToken } from "@/lib/auth/session"
 import { formatDateTime } from "@/lib/format"
@@ -30,12 +36,16 @@ function wsUrl(token: string): string {
   return `${base}/api/v1/notifications/ws?token=${encodeURIComponent(token)}`
 }
 
-export function NotificationBell() {
+export function NotificationBell({
+  open,
+  onOpenChange,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   const queryClient = useQueryClient()
-  const [open, setOpen] = useState(false)
   const [items, setItems] = useState<ApprovalNotification[]>([])
   const [toast, setToast] = useState<ApprovalNotification | null>(null)
-  const containerRef = useRef<HTMLDivElement>(null)
 
   const unreadCount = items.filter((n) => !n.read).length
 
@@ -67,7 +77,8 @@ export function NotificationBell() {
             created_at?: string
           }
           if (
-            (data.type !== "change.pending_approval" && data.type !== "change.approved") ||
+            (data.type !== "change.pending_approval" &&
+              data.type !== "change.approved") ||
             !data.change_id ||
             !data.ticket_id
           ) {
@@ -115,39 +126,23 @@ export function NotificationBell() {
     return () => clearTimeout(timer)
   }, [toast])
 
-  useEffect(() => {
-    function handleOutside(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false)
-      }
-    }
-    if (open) {
-      document.addEventListener("mousedown", handleOutside)
-      return () => document.removeEventListener("mousedown", handleOutside)
-    }
-  }, [open])
-
   function markAllRead() {
     setItems((prev) => prev.map((n) => ({ ...n, read: true })))
   }
 
   function markRead(id: string) {
     setItems((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)))
-    setOpen(false)
+    onOpenChange(false)
   }
 
   return (
     <>
-      <div ref={containerRef} className="relative">
-        <button
-          type="button"
-          onClick={() => setOpen((prev) => !prev)}
+      <Popover open={open} onOpenChange={onOpenChange}>
+        <PopoverTrigger
           aria-label={
-            unreadCount > 0
-              ? `Notifications (${unreadCount} unread)`
-              : "Notifications"
+            unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications"
           }
-          className="relative flex size-8 items-center justify-center rounded-full border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="relative flex size-8 shrink-0 items-center justify-center rounded-full border bg-background text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           <BellIcon className="size-4" />
           {unreadCount > 0 && (
@@ -155,85 +150,83 @@ export function NotificationBell() {
               {unreadCount > 9 ? "9+" : unreadCount}
             </span>
           )}
-        </button>
+        </PopoverTrigger>
 
-        {open && (
-          <div className="absolute right-0 mt-2 w-80 overflow-hidden rounded-xl border bg-card shadow-xl z-50">
-            <div className="flex items-center justify-between border-b px-3.5 py-2.5">
-              <span className="text-xs font-semibold">Notifications</span>
-              {unreadCount > 0 && (
-                <button
-                  type="button"
-                  onClick={markAllRead}
-                  className="text-[11px] font-medium text-primary hover:underline"
-                >
-                  Mark all read
-                </button>
-              )}
-            </div>
-
-            <div className="max-h-72 overflow-y-auto">
-              {items.length === 0 ? (
-                <p className="px-4 py-6 text-center text-xs text-muted-foreground">
-                  No new approval notifications.
-                </p>
-              ) : (
-                <ul className="divide-y">
-                  {items.map((n) => (
-                    <li key={n.id}>
-                      <Link
-                        href="/changes"
-                        onClick={() => markRead(n.id)}
-                        className={cn(
-                          "block px-3.5 py-2.5 text-xs transition-colors hover:bg-muted/60",
-                          !n.read && "bg-primary/5",
-                        )}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono font-semibold text-foreground">
-                            {n.ticket_id}
-                          </span>
-                          <span className="text-[10px] text-muted-foreground tabular-nums">
-                            {formatDateTime(n.created_at)}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-muted-foreground">
-                          {n.type === "change.approved" ? (
-                            <>
-                              Solved by{" "}
-                              <span className="font-medium text-foreground">
-                                {n.requested_by}
-                              </span>{" "}
-                              · Approved by{" "}
-                              <span className="font-medium text-foreground">
-                                {n.approved_by}
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              <span className="font-medium text-foreground">
-                                {n.requested_by}
-                              </span>{" "}
-                              requested {n.action} →{" "}
-                              <span className="font-medium text-foreground">{n.value}</span>
-                            </>
-                          )}
-                        </p>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+        <PopoverContent>
+          <div className="flex items-center justify-between border-b px-3.5 py-2.5">
+            <PopoverTitle className="text-xs font-semibold">Notifications</PopoverTitle>
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                onClick={markAllRead}
+                className="text-[11px] font-medium text-primary hover:underline"
+              >
+                Mark all read
+              </button>
+            )}
           </div>
-        )}
-      </div>
+
+          <div className="max-h-72 overflow-y-auto">
+            {items.length === 0 ? (
+              <p className="px-4 py-6 text-center text-xs text-muted-foreground">
+                No new approval notifications.
+              </p>
+            ) : (
+              <ul className="divide-y">
+                {items.map((n) => (
+                  <li key={n.id}>
+                    <Link
+                      href="/changes"
+                      onClick={() => markRead(n.id)}
+                      className={cn(
+                        "block px-3.5 py-2.5 text-xs transition-colors hover:bg-muted/60",
+                        !n.read && "bg-primary/5",
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-semibold text-foreground">
+                          {n.ticket_id}
+                        </span>
+                        <span className="text-[10px] text-muted-foreground tabular-nums">
+                          {formatDateTime(n.created_at)}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-muted-foreground">
+                        {n.type === "change.approved" ? (
+                          <>
+                            Solved by{" "}
+                            <span className="font-medium text-foreground">
+                              {n.requested_by}
+                            </span>{" "}
+                            · Approved by{" "}
+                            <span className="font-medium text-foreground">
+                              {n.approved_by}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="font-medium text-foreground">
+                              {n.requested_by}
+                            </span>{" "}
+                            requested {n.action} →{" "}
+                            <span className="font-medium text-foreground">{n.value}</span>
+                          </>
+                        )}
+                      </p>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </PopoverContent>
+      </Popover>
 
       {/* Live Toast Popup */}
       {toast && (
         <div
           role="status"
-          className="fixed right-5 bottom-5 z-50 flex w-80 items-start gap-3 rounded-xl border bg-card p-3.5 shadow-2xl"
+          className="fixed right-4 bottom-5 z-50 flex w-80 max-w-[calc(100vw-2rem)] items-start gap-3 rounded-xl border bg-card p-3.5 shadow-2xl"
         >
           <CheckCircle2Icon className="mt-0.5 size-4 shrink-0 text-primary" />
           <div className="min-w-0 flex-1 text-xs">
@@ -245,8 +238,13 @@ export function NotificationBell() {
             <p className="mt-0.5 text-muted-foreground">
               {toast.type === "change.approved" ? (
                 <>
-                  Solved by <span className="font-medium text-foreground">{toast.requested_by}</span> · Approved by{" "}
-                  <span className="font-medium text-foreground">{toast.approved_by}</span>.
+                  Solved by{" "}
+                  <span className="font-medium text-foreground">
+                    {toast.requested_by}
+                  </span>{" "}
+                  · Approved by{" "}
+                  <span className="font-medium text-foreground">{toast.approved_by}</span>
+                  .
                 </>
               ) : (
                 <>

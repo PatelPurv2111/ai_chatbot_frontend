@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { AlertCircleIcon, Loader2Icon } from "lucide-react"
-import { type FormEvent, useState } from "react"
+import { type FormEvent, useEffect, useRef, useState } from "react"
 
 import { AccessBadge } from "@/components/access-badge"
 import { PasswordInput } from "@/components/auth/password-input"
@@ -282,29 +282,53 @@ export function ResetPasswordDialog({
   minLength: number
   onOpenChange: (open: boolean) => void
 }) {
+  return account ? (
+    <ResetPasswordForm
+      key={account.id}
+      account={account}
+      minLength={minLength}
+      onOpenChange={onOpenChange}
+    />
+  ) : null
+}
+
+function ResetPasswordForm({
+  account,
+  minLength,
+  onOpenChange,
+}: {
+  account: Account
+  minLength: number
+  onOpenChange: (open: boolean) => void
+}) {
   const queryClient = useQueryClient()
   const [password, setPassword] = useState("")
+  const active = useRef(true)
+  useEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+    }
+  }, [])
   const reset = useMutation({
-    mutationFn: () => apiClient.resetUserPassword(account!.id, password),
+    mutationFn: () => apiClient.resetUserPassword(account.id, password),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["users"] })
-      setPassword("")
-      onOpenChange(false)
+      if (active.current) handleOpenChange(false)
     },
   })
+  function handleOpenChange(next: boolean) {
+    if (!next) {
+      active.current = false
+      setPassword("")
+      reset.reset()
+    }
+    onOpenChange(next)
+  }
   const ready = password.length >= minLength
 
   return (
-    <Dialog
-      open={account !== null}
-      onOpenChange={(next) => {
-        if (!next) {
-          setPassword("")
-          reset.reset()
-        }
-        onOpenChange(next)
-      }}
-    >
+    <Dialog open onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-md">
         <form
           className="grid gap-4"
@@ -334,7 +358,11 @@ export function ResetPasswordDialog({
           </div>
           {reset.isError && <ErrorBox message={reset.error.message} />}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => handleOpenChange(false)}
+            >
               Cancel
             </Button>
             <Button type="submit" disabled={!ready || reset.isPending}>

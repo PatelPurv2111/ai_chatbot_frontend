@@ -3,7 +3,6 @@
 import { EyeIcon, EyeOffIcon } from "lucide-react"
 import { type ComponentProps, useState } from "react"
 
-import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 
@@ -14,20 +13,20 @@ export function PasswordInput({ className, ...props }: ComponentProps<typeof Inp
     <div className="relative">
       <Input
         {...props}
+        data-password-input="true"
         type={shown ? "text" : "password"}
         className={cn("h-10 pr-10", className)}
       />
-      <Button
+      <button
         type="button"
-        size="icon-sm"
-        variant="ghost"
-        className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+        className="absolute inset-y-0 right-1 my-auto flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4"
+        disabled={props.disabled}
         aria-label={shown ? "Hide password" : "Show password"}
         aria-pressed={shown}
         onClick={() => setShown((value) => !value)}
       >
         {shown ? <EyeOffIcon /> : <EyeIcon />}
-      </Button>
+      </button>
     </div>
   )
 }

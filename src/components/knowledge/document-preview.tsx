@@ -128,7 +128,10 @@ export function DocumentPreviewProvider({ children }: { children: ReactNode }) {
     <PreviewContext value={setTarget}>
       {children}
       <Sheet open={target !== null} onOpenChange={(open) => !open && setTarget(null)}>
-        <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-3xl">
+        <SheetContent
+          className="flex flex-col gap-0 p-0"
+          style={{ width: "100%", maxWidth: "48rem" }}
+        >
           {target && <Preview target={target} />}
         </SheetContent>
       </Sheet>

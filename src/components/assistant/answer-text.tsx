@@ -14,6 +14,7 @@ type InlineContext = {
 }
 
 type Block =
+  | { kind: "table"; headers: string[]; rows: string[][] }
   | { kind: "paragraph"; text: string }
   | { kind: "heading"; text: string }
   | { kind: "list"; ordered: boolean; items: string[]; start?: number }
@@ -31,7 +32,17 @@ const FENCE_INLINE =
 // Splits one-line CLI runs before each prompt: "Device# ... Device(config)# ...".
 const CLI_PROMPT = /\s+(?=[\w.-]+(?:\([\w-]+\))?[#>]\s)/
 // Bold, inline code, citation markers and ticket-like IDs (INC-1035, SR-22).
-const INLINE = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[\d{1,2}\]|\b[A-Z]{2,5}-\d{2,6}\b)/g
+const INLINE =
+  /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[\d{1,2}\]|\b[A-Z]{2,5}-(?:[A-Z0-9]+-)*\d{1,8}\b)/g
+
+function tableCells(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split(/(?<!\\)\|/)
+    .map((cell) => cell.trim().replace(/\\\|/g, "|").replace(/\\\\/g, "\\"))
+}
 
 /** Splits the model's light Markdown into blocks. Never renders raw HTML. */
 export function parseBlocks(content: string): Block[] {
@@ -88,7 +99,9 @@ export function parseBlocks(content: string): Block[] {
     }
   }
 
-  for (const line of content.split("\n")) {
+  const lines = content.split("\n")
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const line = lines[lineIndex]
     if (code) {
       if (FENCE_CLOSE.test(line)) {
         pushCode(code.language, code.lines)
@@ -97,6 +110,27 @@ export function parseBlocks(content: string): Block[] {
         code.lines.push(line.replace(/^\s{0,4}/, ""))
       }
       continue
+    }
+
+    if (line.includes("|") && lines[lineIndex + 1]?.includes("|")) {
+      const headers = tableCells(line)
+      const separators = tableCells(lines[lineIndex + 1])
+      if (
+        headers.length === separators.length &&
+        separators.every((cell) => /^:?-{3,}:?$/.test(cell))
+      ) {
+        flushParagraph()
+        const rows: string[][] = []
+        lineIndex++
+        while (lines[lineIndex + 1]?.includes("|")) {
+          const cells = tableCells(lines[lineIndex + 1])
+          if (cells.length !== headers.length) break
+          rows.push(cells)
+          lineIndex++
+        }
+        blocks.push({ kind: "table", headers, rows })
+        continue
+      }
     }
 
     const inline = line.includes("```") ? FENCE_INLINE.exec(line) : null
@@ -289,25 +323,75 @@ function renderInline(text: string, context: InlineContext): ReactNode[] {
 export function AnswerText({
   content,
   trailing,
+  animateStructured = false,
   ...context
 }: {
   content: string
   /** Rendered at the end of the last block, e.g. a caret while streaming. */
   trailing?: ReactNode
+  animateStructured?: boolean
 } & InlineContext) {
   const blocks = parseBlocks(content)
   const end = (index: number) => (index === blocks.length - 1 ? trailing : null)
   return (
-    <div className="space-y-3 text-[0.94rem] leading-7 text-foreground/90">
+    <div className="min-w-0 space-y-3 text-[0.94rem] leading-7 [overflow-wrap:anywhere] text-foreground/90">
       {blocks.map((block, index) => {
+        if (block.kind === "table") {
+          return (
+            <div
+              key={index}
+              className={cn(
+                "overflow-x-auto rounded-lg border",
+                animateStructured &&
+                  "animate-in duration-150 fade-in motion-reduce:animate-none",
+              )}
+            >
+              <table className="w-full border-collapse text-left text-sm">
+                <thead className="bg-muted/50">
+                  <tr>
+                    {block.headers.map((header, column) => (
+                      <th
+                        key={column}
+                        scope="col"
+                        className="border-b px-3 py-2 font-semibold"
+                      >
+                        {renderInline(header, context)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row, rowIndex) => (
+                    <tr key={rowIndex} className="border-b last:border-0">
+                      {row.map((value, column) => (
+                        <td key={column} className="px-3 py-2 align-top">
+                          {renderInline(value, context)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {end(index)}
+            </div>
+          )
+        }
         if (block.kind === "code") {
           return (
-            <CodeBlock
+            <div
               key={index}
-              language={block.language}
-              lines={block.lines}
-              nested={parentStep(blocks, index + 1) !== null}
-            />
+              className={
+                animateStructured
+                  ? "animate-in duration-150 fade-in motion-reduce:animate-none"
+                  : undefined
+              }
+            >
+              <CodeBlock
+                language={block.language}
+                lines={block.lines}
+                nested={parentStep(blocks, index + 1) !== null}
+              />
+            </div>
           )
         }
         if (block.kind === "heading") {

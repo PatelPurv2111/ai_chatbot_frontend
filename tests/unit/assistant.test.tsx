@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AnswerText, parseBlocks } from "@/components/assistant/answer-text"
 import {
@@ -15,6 +15,7 @@ import {
 import { DocumentPreviewProvider } from "@/components/knowledge/document-preview"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { apiClient } from "@/lib/api/client"
+import { signOut } from "@/lib/auth/session"
 import type { ChatCitation, ChatStreamEvent, SendMessageResponse } from "@/lib/api/types"
 
 const navigation = vi.hoisted(() => ({
@@ -22,6 +23,8 @@ const navigation = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
 }))
+
+afterEach(() => vi.useRealTimers())
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/assistant",
@@ -269,6 +272,17 @@ describe("WorkingIndicator", () => {
 })
 
 describe("AssistantWorkspace", () => {
+  it("opens conversation history away from the left navigation and closes it", async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<AssistantWorkspace />)
+    await user.click(screen.getByRole("button", { name: "History" }))
+    const drawer = await screen.findByRole("dialog", { name: "Conversations" })
+    expect(drawer).toHaveAttribute("data-side", "right")
+    await user.click(within(drawer).getByRole("button", { name: "Close" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    expect(screen.getByRole("button", { name: "History" })).toHaveFocus()
+  })
+
   it("streams lookups and text, then shows the stored answer", async () => {
     const user = userEvent.setup()
     let emit!: (event: ChatStreamEvent) => void
@@ -310,11 +324,9 @@ describe("AssistantWorkspace", () => {
 
     emit({ type: "delta", text: "Check the uplink" })
     emit({ type: "delta", text: " first [1]." })
-    expect(screen.getByText(/check the uplink first/i)).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /source 1/i })).toBeInTheDocument()
-    expect(screen.queryByText(/working on your answer/i)).not.toBeInTheDocument()
-
     await act(async () => finish(reply))
+    expect(screen.queryByText(/check the uplink first/i)).not.toBeInTheDocument()
+    await user.click(await screen.findByRole("button", { name: /show full answer/i }))
 
     expect(await screen.findByText("Checked 2 sources")).toBeInTheDocument()
     const sources = screen.getByText("Sources").parentElement!
@@ -336,6 +348,7 @@ describe("AssistantWorkspace", () => {
       /could not reach the assistant/i,
     )
     await user.click(screen.getByRole("button", { name: /try again/i }))
+    await user.click(await screen.findByRole("button", { name: /show full answer/i }))
     expect(await screen.findByText(/check the uplink first/i)).toBeInTheDocument()
   })
 
@@ -357,6 +370,140 @@ describe("AssistantWorkspace", () => {
 
     expect(input).toHaveValue("Which tickets are open?")
     expect(screen.queryByText(/working on your answer/i)).not.toBeInTheDocument()
+  })
+
+  it("keeps an immediately completed answer pending until its reveal finishes", async () => {
+    vi.spyOn(apiClient, "streamChatMessage").mockResolvedValue(reply)
+    renderWithProviders(<AssistantWorkspace />)
+    const input = await screen.findByLabelText("Message the assistant")
+    vi.useFakeTimers()
+    fireEvent.change(input, { target: { value: "What is my name?" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.getByRole("button", { name: /show full answer/i })).toBeInTheDocument()
+    expect(navigation.replace).not.toHaveBeenCalled()
+    expect(screen.queryByText("Answer ready.")).not.toBeInTheDocument()
+    expect(screen.queryByText("Sending")).not.toBeInTheDocument()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4100)
+    })
+    expect(navigation.replace).toHaveBeenCalledTimes(1)
+    expect(
+      screen.queryByRole("button", { name: /show full answer/i }),
+    ).not.toBeInTheDocument()
+    expect(screen.getAllByText(/check the uplink first/i)).toHaveLength(1)
+    expect(screen.getByText("Answer ready.")).toBeInTheDocument()
+    vi.useRealTimers()
+  })
+
+  it("cancels the presentation when switching to a new conversation", async () => {
+    const user = userEvent.setup()
+    vi.spyOn(apiClient, "streamChatMessage").mockResolvedValue(reply)
+    renderWithProviders(<AssistantWorkspace />)
+    await user.type(
+      await screen.findByLabelText("Message the assistant"),
+      "Hello account{Enter}",
+    )
+    await screen.findByRole("button", { name: /show full answer/i })
+    await user.click(screen.getByRole("button", { name: "New" }))
+    vi.useFakeTimers()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+    expect(navigation.replace).not.toHaveBeenCalled()
+    expect(screen.queryByText(/check the uplink first/i)).not.toBeInTheDocument()
+    vi.useRealTimers()
+  })
+
+  it("flushes a finished answer before sending the next request to its saved session", async () => {
+    const user = userEvent.setup()
+    const stream = vi
+      .spyOn(apiClient, "streamChatMessage")
+      .mockResolvedValueOnce(reply)
+      .mockImplementationOnce(() => new Promise(() => {}))
+    renderWithProviders(<AssistantWorkspace />)
+    const input = await screen.findByLabelText("Message the assistant")
+    await user.type(input, "First question{Enter}")
+    await screen.findByRole("button", { name: /show full answer/i })
+    await user.type(input, "Second question{Enter}")
+    expect(stream.mock.calls[1][1]).toBe("s1")
+    expect(screen.getAllByText(/check the uplink first/i)).toHaveLength(1)
+    expect(screen.getByRole("button", { name: /stop/i })).toBeInTheDocument()
+  })
+
+  it("displays completed text immediately for reduced motion", async () => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)")
+    vi.spyOn(window, "matchMedia").mockReturnValue({ ...media, matches: true })
+    const user = userEvent.setup()
+    vi.spyOn(apiClient, "streamChatMessage").mockResolvedValue(reply)
+    renderWithProviders(<AssistantWorkspace />)
+    await user.type(
+      await screen.findByLabelText("Message the assistant"),
+      "Profile{Enter}",
+    )
+    expect(await screen.findByText(/check the uplink first/i)).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /show full answer/i }),
+    ).not.toBeInTheDocument()
+    expect(navigation.replace).toHaveBeenCalledTimes(1)
+  })
+
+  it("clears a queued draft on reset and stops revealing immediately on error", async () => {
+    const user = userEvent.setup()
+    let emit!: (event: ChatStreamEvent) => void
+    let reject!: (error: Error) => void
+    vi.spyOn(apiClient, "streamChatMessage").mockImplementation((_q, _s, onEvent) => {
+      emit = onEvent
+      return new Promise((_resolve, fail) => {
+        reject = fail
+      })
+    })
+    renderWithProviders(<AssistantWorkspace />)
+    await user.type(
+      await screen.findByLabelText("Message the assistant"),
+      "Question{Enter}",
+    )
+    vi.useFakeTimers()
+    act(() => emit({ type: "delta", text: "Discard this preliminary draft entirely." }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500)
+    })
+    act(() => emit({ type: "reset" }))
+    expect(screen.queryByText(/Discard this/i)).not.toBeInTheDocument()
+    act(() => emit({ type: "delta", text: "New response in progress." }))
+    await act(async () => {
+      reject(new Error("offline"))
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.getByRole("alert")).toHaveTextContent(/could not reach/i)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+    expect(screen.queryByText(/New response/i)).not.toBeInTheDocument()
+    expect(navigation.replace).not.toHaveBeenCalled()
+  })
+
+  it("cancels queued presentation on logout", async () => {
+    const user = userEvent.setup()
+    vi.spyOn(apiClient, "streamChatMessage").mockResolvedValue(reply)
+    renderWithProviders(<AssistantWorkspace />)
+    await user.type(
+      await screen.findByLabelText("Message the assistant"),
+      "Profile{Enter}",
+    )
+    await screen.findByRole("button", { name: /show full answer/i })
+    act(() => signOut())
+    vi.useFakeTimers()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+    expect(navigation.replace).not.toHaveBeenCalled()
+    expect(
+      screen.queryByRole("button", { name: /show full answer/i }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText(/check the uplink first/i)).not.toBeInTheDocument()
   })
 })
 
